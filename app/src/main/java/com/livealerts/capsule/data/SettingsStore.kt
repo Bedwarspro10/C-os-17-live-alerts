@@ -16,6 +16,8 @@ data class AppSettings(
     val contourGlow: Boolean = true,
     val lockscreen: Boolean = true,
     val otherMedia: Boolean = true,
+    /** Card stack scale; 0 = automatic (fit screen width). */
+    val uiScale: Float = 0f,
     val disabledKeys: Set<String> = emptySet()
 )
 
@@ -37,6 +39,7 @@ object SettingsStore {
             contourGlow = prefs.getBoolean("glow", true),
             lockscreen = prefs.getBoolean("lock", true),
             otherMedia = prefs.getBoolean("otherMedia", true),
+            uiScale = prefs.getFloat("uiScale", 0f),
             disabledKeys = prefs.getStringSet("disabled", emptySet()).orEmpty().toSet()
         )
     }
@@ -52,6 +55,7 @@ object SettingsStore {
             .putBoolean("glow", next.contourGlow)
             .putBoolean("lock", next.lockscreen)
             .putBoolean("otherMedia", next.otherMedia)
+            .putFloat("uiScale", next.uiScale)
             .putStringSet("disabled", next.disabledKeys)
             .apply()
     }
