@@ -19,8 +19,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun SkipGlyph(forward: Boolean, modifier: Modifier = Modifier, size: Dp = 26.dp, color: Color = Color.White) {
     Canvas(modifier.size(size)) {
-        val w = size.width
-        val h = size.height
+        val w = this.size.width
+        val h = this.size.height
         val barW = w * 0.15f
         val tri = Path().apply {
             if (forward) {
@@ -44,8 +44,8 @@ fun SkipGlyph(forward: Boolean, modifier: Modifier = Modifier, size: Dp = 26.dp,
 @Composable
 fun AudioOutputGlyph(modifier: Modifier = Modifier, size: Dp = 28.dp, color: Color = Color.White) {
     Canvas(modifier.size(size)) {
-        val w = size.width
-        val h = size.height
+        val w = this.size.width
+        val h = this.size.height
         val c = Offset(w / 2f, h * 0.42f)
         val sw = 2.dp.toPx()
         drawCircle(color, radius = w * 0.44f, center = c, style = Stroke(sw))
@@ -61,8 +61,8 @@ fun AudioOutputGlyph(modifier: Modifier = Modifier, size: Dp = 28.dp, color: Col
 @Composable
 fun StopwatchGlyph(modifier: Modifier = Modifier, size: Dp = 44.dp, ring: Color = Color(0xFF7FA6FF)) {
     Canvas(modifier.size(size)) {
-        val w = size.width
-        val h = size.height
+        val w = this.size.width
+        val h = this.size.height
         val c = Offset(w / 2f, h * 0.57f)
         val r = w * 0.38f
         val sw = 2.2.dp.toPx()
