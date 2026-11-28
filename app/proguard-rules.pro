@@ -1,0 +1,2 @@
+-keep class com.livealerts.capsule.service.** { *; }
+-keep class com.airbnb.lottie.** { *; }
