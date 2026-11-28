@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Live Alerts</string>
+    <string name="accessibility_label">Live Alerts (lock screen capsule)</string>
+    <string name="accessibility_description">Lets Live Alerts draw its capsule above the lock screen. It does not read your screen content.</string>
+    <string name="fgs_channel_name">Live Alerts service</string>
+    <string name="fgs_title">Live Alerts is running</string>
+</resources>
