@@ -1,3 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="lockscreen_capsule_normal_color">#FFFFFFFF</color>
+    <color name="capsule_background_color">#ff000000</color>
+    <color name="capsule_stroke_default_color">#40959595</color>
 </resources>
