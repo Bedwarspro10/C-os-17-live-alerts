@@ -145,6 +145,11 @@ object AlertRepository {
         if (pi != null) runCatching { pi.send() } else action.local?.invoke()
     }
 
+    /** Fires a session custom action (slot E4/E5) through the real MediaController. */
+    fun mediaCustom(id: String, actionId: String) {
+        controllers[id]?.transportControls?.sendCustomAction(actionId, null)
+    }
+
     fun mediaAction(id: String, action: MediaAction, seekFraction: Float = 0f) {
         val controller = controllers[id]
         if (controller != null) {
@@ -152,6 +157,10 @@ object AlertRepository {
             when (action) {
                 MediaAction.PLAY_PAUSE ->
                     if (controller.playbackState?.state == PlaybackState.STATE_PLAYING) t.pause() else t.play()
+                MediaAction.TOGGLE_LIKE -> {
+                    val liked = _alerts.value.firstOrNull { it.id == id }?.media?.rating?.liked == true
+                    t.setRating(android.media.Rating.newHeartRating(!liked))
+                }
                 MediaAction.NEXT -> t.skipToNext()
                 MediaAction.PREVIOUS -> t.skipToPrevious()
                 MediaAction.SEEK -> {
@@ -169,6 +178,7 @@ object AlertRepository {
             val next = when (action) {
                 MediaAction.PLAY_PAUSE -> m.copy(isPlaying = !m.isPlaying, positionMs = pos, updateElapsedMs = now)
                 MediaAction.SEEK -> m.copy(positionMs = (m.durationMs * seekFraction).toLong(), updateElapsedMs = now)
+                MediaAction.TOGGLE_LIKE -> m.copy(rating = m.rating?.let { it.copy(liked = !it.liked) })
                 else -> m.copy(positionMs = 0L, updateElapsedMs = now)
             }
             alert.copy(media = next)
