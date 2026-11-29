@@ -1,0 +1,9 @@
+{
+	"images": {
+		"previous": "assets/images/previous.png",
+		"pause": "assets/images/pause.png",
+		"next": "assets/images/next.png",
+		"ear": "assets/images/ear.png",
+		"logo": "assets/images/logo.png"
+	}
+}
