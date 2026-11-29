@@ -2,6 +2,7 @@ package com.livealerts.capsule.model
 
 import android.app.PendingIntent
 import android.graphics.Bitmap
+import android.media.session.PlaybackState
 import android.os.SystemClock
 
 /**
@@ -63,13 +64,36 @@ data class AlertAction(
 /** Wall-clock based chronometer (Notification.when). */
 data class Chrono(val baseTimeMs: Long, val countDown: Boolean)
 
+/** A custom action published by the media session (PlaybackState.CustomAction). Slot E4/E5 of the Seedling card. */
+data class MediaCustomAction(
+    val id: String,
+    val name: String,
+    /** Icon loaded from the session app's own resources; null when it could not be loaded. */
+    val icon: Bitmap?
+)
+
+/** Heart/like rating exposed through MediaSession (ACTION_SET_RATING + RATING_HEART). */
+data class MediaRating(val liked: Boolean)
+
+/**
+ * Public-API counterpart of the OEM `SeedlingMediaData` fields that MediaLiveAlertController puts in
+ * oplus.livealert.card: state, currentTime/duration ("progress"), seekAvailable/seekEnable, the prev /
+ * play-pause / next buttons and up to two custom buttons.
+ */
 data class MediaInfo(
     val isPlaying: Boolean,
     val positionMs: Long,
     val durationMs: Long,
     val speed: Float,
     /** SystemClock.elapsedRealtime() at which [positionMs] was valid. */
-    val updateElapsedMs: Long
+    val updateElapsedMs: Long,
+    /** PlaybackState.STATE_* (BUFFERING/CONNECTING count as "active" like SeedlingMediaData.isConnectingState). */
+    val state: Int = if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+    val seekEnabled: Boolean = false,
+    val canPrev: Boolean = true,
+    val canNext: Boolean = true,
+    val customActions: List<MediaCustomAction> = emptyList(),
+    val rating: MediaRating? = null
 ) {
     fun currentPositionMs(nowElapsed: Long = SystemClock.elapsedRealtime()): Long {
         val p = if (isPlaying) positionMs + ((nowElapsed - updateElapsedMs) * speed).toLong() else positionMs
@@ -101,7 +125,9 @@ data class LiveAlert(
     val batteryPercent: Int? = null,
     /** Extra one-line detail (e.g. "Lap 3", plug type). */
     val detail: String? = null,
-    val isTest: Boolean = false
+    val isTest: Boolean = false,
+    /** false = capsule hidden (optional OEM 5 s status-bar timeout); the card/stack still works. */
+    val capsuleVisible: Boolean = true
 ) {
     /** Drives the rotating contour glow around the compact capsule. */
     val isLive: Boolean
@@ -117,4 +143,4 @@ data class LiveAlert(
         actions.firstOrNull { it.role in roles && it.usable }
 }
 
-enum class MediaAction { PLAY_PAUSE, NEXT, PREVIOUS, SEEK }
+enum class MediaAction { PLAY_PAUSE, NEXT, PREVIOUS, SEEK, TOGGLE_LIKE }
