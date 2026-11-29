@@ -50,7 +50,6 @@ import com.livealerts.capsule.data.SettingsStore
 import com.livealerts.capsule.data.SupportedApps
 import com.livealerts.capsule.util.OverlayStarter
 import com.livealerts.capsule.util.Permissions
-import com.livealerts.capsule.util.TestAlerts
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,8 +90,8 @@ private fun SetupScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Live Alerts", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Fluid-cloud capsule around your camera", style = MaterialTheme.typography.bodyMedium,
+            Text("Seedling Music Live Alert", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("ColorOS 17 music capsule and media card", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
@@ -110,37 +109,6 @@ private fun SetupScreen() {
             }
         }
 
-        item {
-            SectionCard("Test alerts") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton({ TestAlerts.stack() }, Modifier.weight(1f)) { Text("Full stack") }
-                    FilledTonalButton({ TestAlerts.incomingCall() }, Modifier.weight(1f)) { Text("Incoming call") }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton({ TestAlerts.screenRecord() }, Modifier.weight(1f)) { Text("Recording") }
-                    FilledTonalButton({ TestAlerts.stopwatch() }, Modifier.weight(1f)) { Text("Stopwatch") }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton({ TestAlerts.music() }, Modifier.weight(1f)) { Text("Music") }
-                    FilledTonalButton({ TestAlerts.hotspot() }, Modifier.weight(1f)) { Text("Hotspot") }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton({ TestAlerts.charging() }, Modifier.weight(1f)) { Text("Charging") }
-                    FilledTonalButton({ TestAlerts.zomato() }, Modifier.weight(1f)) { Text("Zomato") }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton({ TestAlerts.timer() }, Modifier.weight(1f)) { Text("Timer") }
-                    FilledTonalButton({ TestAlerts.call() }, Modifier.weight(1f)) { Text("Ongoing call") }
-                }
-                OutlinedButton({ TestAlerts.clear() }, Modifier.fillMaxWidth()) { Text("Clear test alerts") }
-                Text(
-                    "Tap the capsule to open the stack of cards. Swipe a card sideways to dismiss just that card, " +
-                        "swipe up to fold everything back. Swipe the capsule left/right to switch its activity. " +
-                        "Test cards use local demo buttons; real alerts only show controls their notification provides.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
 
         item {
             SectionCard("Punch-hole calibration") {
@@ -156,7 +124,6 @@ private fun SetupScreen() {
 
         item {
             SectionCard("Appearance") {
-                SwitchRow("Contour glow border", settings.contourGlow) { v -> SettingsStore.update { it.copy(contourGlow = v) } }
                 SwitchRow("Window blur behind cards (Android 12+)", settings.blur) { v -> SettingsStore.update { it.copy(blur = v) } }
                 SwitchRow("Other media apps", settings.otherMedia) { v -> SettingsStore.update { it.copy(otherMedia = v) } }
                 SwitchRow("Hide music capsule after 5 s (OEM timing)", settings.mediaCapsuleTimeout) { v -> SettingsStore.update { it.copy(mediaCapsuleTimeout = v) } }
