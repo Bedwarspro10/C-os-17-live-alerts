@@ -159,22 +159,7 @@ private fun SetupScreen() {
                 SwitchRow("Contour glow border", settings.contourGlow) { v -> SettingsStore.update { it.copy(contourGlow = v) } }
                 SwitchRow("Window blur behind cards (Android 12+)", settings.blur) { v -> SettingsStore.update { it.copy(blur = v) } }
                 SwitchRow("Other media apps", settings.otherMedia) { v -> SettingsStore.update { it.copy(otherMedia = v) } }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Card size")
-                    Text(
-                        if (settings.uiScale <= 0f) "Auto" else "%.2f×".format(settings.uiScale),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Slider(
-                    value = if (settings.uiScale <= 0f) 1f else settings.uiScale,
-                    onValueChange = { v -> SettingsStore.update { it.copy(uiScale = v) } },
-                    valueRange = 0.8f..2.0f
-                )
-                OutlinedButton(
-                    { SettingsStore.update { it.copy(uiScale = 0f) } },
-                    Modifier.fillMaxWidth()
-                ) { Text("Card size: auto-fit screen") }
+                SwitchRow("Hide music capsule after 5 s (OEM timing)", settings.mediaCapsuleTimeout) { v -> SettingsStore.update { it.copy(mediaCapsuleTimeout = v) } }
             }
         }
 
