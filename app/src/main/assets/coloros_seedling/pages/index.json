@@ -1,1 +1,506 @@
-
+{
+  "template": [
+    {
+      "type": "card-template",
+      "attr": {
+        "entry": "notification",
+        "category": "media2"
+      },
+      "children": [
+        {
+          "type": "swiper",
+          "attr": {
+            "data": "{{playerArr}}",
+            "index": "{{index}}"
+          },
+          "events": {
+            "change": "changeItem",
+            "click": "clickSwiper"
+          },
+          "children": [
+            {
+              "type": "div",
+              "attr": {
+                "pageState": "{{$item.pageState}}",
+                "bgColor": "{{$item.bgColor}}"
+              },
+              "children": [
+                {
+                  "type": "image",
+                  "attr": {
+                    "level": "0:A*",
+                    "src": "{{$item.smallPic}}",
+                    "voiceLabel": "{{$item.voiceLabel}}",
+                    "shapeStyle": "{{shapeArtWork}}"
+                  }
+                },
+                {
+                  "type": "image",
+                  "attr": {
+                    "level": "0-1:A1*",
+                    "src": "{{$item.appIcon}}",
+                    "voiceLabel": "{{$item.voiceLabel}}"
+                  }
+                },
+                {
+                  "type": "text",
+                  "attr": {
+                    "level": "1-1:B1*",
+                    "voiceLabel": "{{$item.voiceLabel}}",
+                    "color": "#ffffff",
+                    "value": "{{$item.songName}}"
+                  }
+                },
+                {
+                  "type": "text",
+                  "attr": {
+                    "level": "2-1:C1*",
+                    "voiceLabel": "{{$item.voiceLabel}}",
+                    "color": "#8affffff",
+                    "fontWeight": "500",
+                    "value": "{{$item.artist}}"
+                  }
+                },
+                {
+                  "type": "image",
+                  "attr": {
+                    "text": "",
+                    "level": "3-1:D1*",
+                    "src": "{{$item.picture}}",
+                    "voiceLabel": "{{$item.voiceLabel}}",
+                    "transformEffect": "{{$item.rotate}}"
+                  }
+                },
+                {
+                  "type": "image",
+                  "attr": {
+                    "level": "3-2:D2*",
+                    "src": "{{$item.staticVoicePrintPlayOrPause}}",
+                    "voiceLabel": "{{$item.voiceLabel}}"
+                  },
+                  "shown": "{{staticVoicePrintShow}}"
+                },
+                {
+                  "type": "lottie",
+                  "attr": {
+                    "level": "3-2:D2*",
+                    "src": "{{$item.spectrumIcon}}",
+                    "autoplay": "{{$item.autoplay}}",
+                    "loop": "{{$item.loop}}",
+                    "voiceLabel": "{{$item.voiceLabel}}"
+                  },
+                  "shown": "{{!(staticVoicePrintShow)}}"
+                },
+                {
+                  "type": "slider",
+                  "attr": {
+                    "level": "3-3:D3*",
+                    "value": "{{$item.value}}",
+                    "textColor": "#8affffff",
+                    "selectedColor": "#ffffff",
+                    "color": "#26ffffff",
+                    "duration": "{{$item.duration}}",
+                    "voiceLabel": "{{$item.voiceLabel}}"
+                  },
+                  "events": {
+                    "change": "onSliderChange"
+                  }
+                },
+                {
+                  "type": "image",
+                  "attr": {
+                    "level": "3-4:D4",
+                    "src": "{{$item.smallIconBeforeArtist}}",
+                    "voiceLabel": "{{$item.smallIconBeforeArtistVoiceLabel}}"
+                  },
+                  "shown": "{{$item.showSmallIconBeforeArtist}}"
+                },
+                {
+                  "type": "button",
+                  "attr": {
+                    "level": "4-5:E5",
+                    "type": "{{$item.typeE5}}",
+                    "aodModeStyle": "alpha20",
+                    "icon": "{{$item.buttonIconE5}}",
+                    "voiceLabel": "{{$item.voiceLabelE5}}",
+                    "autoPlay": "false"
+                  },
+                  "shown": "{{$item.hasButtonE5}}",
+                  "events": {
+                    "click": "btnE5OnClick"
+                  }
+                },
+                {
+                  "type": "button",
+                  "attr": {
+                    "level": "4-1:E1*",
+                    "type": "{{$item.typeE1}}",
+                    "aodModeStyle": "alpha20",
+                    "icon": "{{$item.buttonIconE1}}",
+                    "iconOn": "{{$item.iconOnE1}}",
+                    "iconOff": "{{$item.iconOffE1}}",
+                    "transitionOn": "{{$item.transitionOnE1}}",
+                    "transitionOff": "{{$item.transitionOffE1}}",
+                    "lottieIcon": "{{$item.buttonAnimE1}}",
+                    "checked": "{{$item.checkedE1}}",
+                    "voiceLabel": "{{$item.voiceLabelE1}}",
+                    "autoPlay": "false"
+                  },
+                  "shown": "{{$item.hasButtonE1}}",
+                  "events": {
+                    "click": "btnE1OnClick"
+                  }
+                },
+                {
+                  "type": "button",
+                  "attr": {
+                    "level": "4-2:E2*",
+                    "type": "{{$item.typeE2}}",
+                    "aodModeStyle": "alpha20",
+                    "icon": "{{$item.buttonIconE2}}",
+                    "iconOn": "{{$item.iconOnE2}}",
+                    "iconOff": "{{$item.iconOffE2}}",
+                    "transitionOn": "{{$item.transitionOnE2}}",
+                    "transitionOff": "{{$item.transitionOffE2}}",
+                    "lottieIcon": "{{$item.buttonAnimE2}}",
+                    "checked": "{{$item.checkedE2}}",
+                    "voiceLabel": "{{$item.voiceLabelE2}}",
+                    "autoPlay": "false"
+                  },
+                  "shown": "{{$item.hasButtonE2}}",
+                  "events": {
+                    "click": "btnE2OnClick"
+                  }
+                },
+                {
+                  "type": "button",
+                  "attr": {
+                    "level": "4-3:E3*",
+                    "type": "{{$item.typeE3}}",
+                    "aodModeStyle": "alpha20",
+                    "icon": "{{$item.buttonIconE3}}",
+                    "iconOn": "{{$item.iconOnE3}}",
+                    "iconOff": "{{$item.iconOffE3}}",
+                    "transitionOn": "{{$item.transitionOnE3}}",
+                    "transitionOff": "{{$item.transitionOffE3}}",
+                    "lottieIcon": "{{$item.buttonAnimE3}}",
+                    "checked": "{{$item.checkedE3}}",
+                    "voiceLabel": "{{$item.voiceLabelE3}}",
+                    "autoPlay": "false"
+                  },
+                  "shown": "{{$item.hasButtonE3}}",
+                  "events": {
+                    "click": "btnE3OnClick"
+                  }
+                },
+                {
+                  "type": "button",
+                  "attr": {
+                    "level": "4-4:E4*",
+                    "type": "{{$item.typeE4}}",
+                    "aodModeStyle": "alpha20",
+                    "icon": "{{$item.buttonIconE4}}",
+                    "voiceLabel": "{{$item.voiceLabelE4}}",
+                    "autoPlay": "false"
+                  },
+                  "shown": "{{$item.hasButtonE4}}",
+                  "events": {
+                    "click": "btnE4OnClick"
+                  }
+                },
+                {
+                  "type": "trailing",
+                  "attr": {},
+                  "children": [
+                    {
+                      "type": "image",
+                      "attr": {
+                        "level": "3-19:D19*",
+                        "icon": "{{$item.recommendation0}}",
+                        "voiceLabel": "{{$item.recommendationVoiceLabel0}}"
+                      },
+                      "shown": "{{$item.hasRecommendation0}}",
+                      "events": {
+                        "click": "recommendation0OnClick"
+                      }
+                    },
+                    {
+                      "type": "image",
+                      "attr": {
+                        "level": "3-20:D20*",
+                        "icon": "{{$item.recommendation1}}",
+                        "voiceLabel": "{{$item.recommendationVoiceLabel1}}"
+                      },
+                      "shown": "{{$item.hasRecommendation1}}",
+                      "events": {
+                        "click": "recommendation1OnClick"
+                      }
+                    },
+                    {
+                      "type": "image",
+                      "attr": {
+                        "level": "3-21:D21*",
+                        "icon": "{{$item.recommendation2}}",
+                        "voiceLabel": "{{$item.recommendationVoiceLabel2}}"
+                      },
+                      "shown": "{{$item.hasRecommendation2}}",
+                      "events": {
+                        "click": "recommendation2OnClick"
+                      }
+                    },
+                    {
+                      "type": "image",
+                      "attr": {
+                        "level": "3-22:D22*",
+                        "icon": "{{$item.recommendation3}}",
+                        "voiceLabel": "{{$item.recommendationVoiceLabel3}}"
+                      },
+                      "shown": "{{$item.hasRecommendation3}}",
+                      "events": {
+                        "click": "recommendation3OnClick"
+                      }
+                    },
+                    {
+                      "type": "image",
+                      "attr": {
+                        "level": "3-23:D23",
+                        "icon": "{{$item.recommendation4}}",
+                        "voiceLabel": "{{$item.recommendationVoiceLabel4}}"
+                      },
+                      "shown": "{{$item.hasRecommendation4}}",
+                      "events": {
+                        "click": "recommendation4OnClick"
+                      }
+                    },
+                    {
+                      "type": "image",
+                      "attr": {
+                        "level": "3-24:D24",
+                        "icon": "{{$item.recommendation5}}",
+                        "voiceLabel": "{{$item.recommendationVoiceLabel5}}"
+                      },
+                      "shown": "{{$item.hasRecommendation5}}",
+                      "events": {
+                        "click": "recommendation5OnClick"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "voice",
+                  "attr": {
+                    "value": "{{voiceLabel}}"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "data": {
+    "index": "0",
+    "jumplink": "",
+    "staticVoicePrintShow": false,
+    "shapeArtWork": "circle",
+    "playerArr": [
+      {
+        "pageState": 1,
+        "bgColor": "#1acc5151",
+        "voiceLabel": "music",
+        "smallPic": "./assets/images/artworkDark.svg",
+        "addToUri": "./assets/images/artworkDark.svg",
+        "title": "Barbie The Album",
+        "appIcon": "./assets/images/appIconDark.svg",
+        "songName": "Barbie The Album",
+        "artist": "Various artists",
+        "picture": "./assets/images/artworkDark.svg",
+        "rotate": "rotate-r",
+        "interval": 50,
+        "bg-image": "./assets/images/artworkDark.svg",
+        "logo": "./assets/images/artworkDark.svg",
+        "spectrumShow": false,
+        "spectrumIcon": "./assets/images/voiceprintDark.json",
+        "autoplay": true,
+        "loop": true,
+        "staticVoicePrintPlayOrPause": "./assets/images/playStaticVoicePrintDark.svg",
+        "value": 139,
+        "duration": 337,
+        "hasButtonE1": true,
+        "buttonIconE1": "./assets/images/previousDark.svg",
+        "buttonAnimE1": "./assets/images/previous_anim.json",
+        "voiceLabelE1": "previous",
+        "hasButtonE2": true,
+        "buttonIconE2": "./assets/images/playDark.svg",
+        "buttonAnimE2": "./assets/images/next_anim.json",
+        "iconOnE2": "./assets/images/playDark.svg",
+        "iconOnE1": "./assets/images/playDark.svg",
+        "iconOnE3": "./assets/images/playDark.svg",
+        "transitionOnE2": "./assets/images/pauseTransitionDark.json",
+        "transitionOnE1": "./assets/images/pauseTransitionDark.json",
+        "transitionOnE3": "./assets/images/pauseTransitionDark.json",
+        "iconOffE2": "./assets/images/playDark.svg",
+        "iconOffE1": "./assets/images/playDark.svg",
+        "iconOffE3": "./assets/images/playDark.svg",
+        "transitionOffE2": "./assets/images/playTransitionDark.json",
+        "transitionOffE1": "./assets/images/playTransitionDark.json",
+        "transitionOffE3": "./assets/images/playTransitionDark.json",
+        "checkedE2": true,
+        "checkedE1": true,
+        "checkedE3": true,
+        "voiceLabelE2": "play",
+        "hasButtonE3": true,
+        "buttonIconE3": "./assets/images/nextDark.svg",
+        "buttonAnimE3": "./assets/images/next_anim.json",
+        "voiceLabelE3": "next",
+        "uri": "xxx",
+        "package": "xxx",
+        "mediaId": "111",
+        "typeE5": "circle",
+        "typeE1": "circle",
+        "typeE2": "toggle",
+        "typeE3": "circle",
+        "typeE4": "circle",
+        "hasButtonE5": true,
+        "buttonIconE5": "./assets/images/spotifyDevices.svg",
+        "voiceLabelE5": "custom0VoiceLabel",
+        "hasButtonE4": true,
+        "buttonIconE4": "./assets/images/spotifyAdd.svg",
+        "voiceLabelE4": "custom1VoiceLabel",
+        "showAppLogoOnAlbumArtwork": true,
+        "showSmallIconBeforeArtist": true,
+        "smallIconBeforeArtist": "./assets/images/spotifyEnhanceBadge.svg",
+        "smallIconBeforeArtistVoiceLabel": "SmallIconBeforeArtistVoiceLabel",
+        "hasRecommendation0": true,
+        "recommendation0": "content://com.android.systemui.FileShareProvider/share_images/com.spotify.music_0_recommendationArtworkBitmap.png",
+        "recommendationVoiceLabel0": "music1",
+        "hasRecommendation1": true,
+        "recommendation1": "content://com.android.systemui.FileShareProvider/share_images/com.spotify.music_1_recommendationArtworkBitmap.png",
+        "hasRecommendation2": true,
+        "recommendation2": "content://com.android.systemui.FileShareProvider/share_images/com.spotify.music_2_recommendationArtworkBitmap.png",
+        "recommendationVoiceLabel2": "music2",
+        "hasRecommendation3": true,
+        "recommendation3": "content://com.android.systemui.FileShareProvider/share_images/com.spotify.music_3_recommendationArtworkBitmap.png",
+        "recommendationVoiceLabel3": "music3",
+        "hasRecommendation4": true,
+        "recommendation4": "content://com.android.systemui.FileShareProvider/share_images/com.spotify.music_4_recommendationArtworkBitmap.png",
+        "recommendationVoiceLabel4": "music4",
+        "hasRecommendation5": true,
+        "recommendation6": "content://com.android.systemui.FileShareProvider/share_images/com.spotify.music_5_recommendationArtworkBitmap.png",
+        "recommendationVoiceLabel5": "music5"
+      }
+    ]
+  },
+  "actions": {
+    "btnE1OnClick": {
+      "type": "message",
+      "uri": "com.oplus.systemui.seedlingservice.baseservice.SeedlingProvider",
+      "params": {
+        "mediaId": "{{ $item.mediaId }}"
+      }
+    },
+    "btnE2OnClick": {
+      "type": "message",
+      "uri": "com.oplus.systemui.seedlingservice.baseservice.SeedlingProvider",
+      "params": {
+        "mediaId": "{{ $item.mediaId }}"
+      }
+    },
+    "btnE3OnClick": {
+      "type": "message",
+      "uri": "com.oplus.systemui.seedlingservice.baseservice.SeedlingProvider",
+      "params": {
+        "mediaId": "{{ $item.mediaId }}"
+      }
+    },
+    "btnE5OnClick": {
+      "type": "message",
+      "uri": "com.oplus.systemui.seedlingservice.baseservice.SeedlingProvider",
+      "params": {
+        "mediaId": "{{ $item.mediaId }}"
+      }
+    },
+    "btnE4OnClick": {
+      "type": "message",
+      "uri": "com.oplus.systemui.seedlingservice.baseservice.SeedlingProvider",
+      "params": {
+        "mediaId": "{{ $item.mediaId }}"
+      }
+    },
+    "recommendation0OnClick": {
+      "type": "message",
+      "method": "recommendationOnClick",
+      "uri": "com.oplus.systemui.seedlingservice.baseservice.SeedlingProvider",
+      "params": {
+        "mediaId": "{{ $item.mediaId }}",
+        "index": "0"
+      }
+    },
+    "recommendation1OnClick": {
+      "type": "message",
+      "method": "recommendationOnClick",
+      "uri": "com.oplus.systemui.seedlingservice.baseservice.SeedlingProvider",
+      "params": {
+        "mediaId": "{{ $item.mediaId }}",
+        "index": "1"
+      }
+    },
+    "recommendation2OnClick": {
+      "type": "message",
+      "method": "recommendationOnClick",
+      "uri": "com.oplus.systemui.seedlingservice.baseservice.SeedlingProvider",
+      "params": {
+        "mediaId": "{{ $item.mediaId }}",
+        "index": "2"
+      }
+    },
+    "recommendation3OnClick": {
+      "type": "message",
+      "method": "recommendationOnClick",
+      "uri": "com.oplus.systemui.seedlingservice.baseservice.SeedlingProvider",
+      "params": {
+        "mediaId": "{{ $item.mediaId }}",
+        "index": "3"
+      }
+    },
+    "recommendation4OnClick": {
+      "type": "message",
+      "method": "recommendationOnClick",
+      "uri": "com.oplus.systemui.seedlingservice.baseservice.SeedlingProvider",
+      "params": {
+        "mediaId": "{{ $item.mediaId }}",
+        "index": "4"
+      }
+    },
+    "recommendation5OnClick": {
+      "type": "message",
+      "method": "recommendationOnClick",
+      "uri": "com.oplus.systemui.seedlingservice.baseservice.SeedlingProvider",
+      "params": {
+        "mediaId": "{{ $item.mediaId }}",
+        "index": "5"
+      }
+    },
+    "onSliderChange": {
+      "type": "message",
+      "uri": "com.oplus.systemui.seedlingservice.baseservice.SeedlingProvider",
+      "params": {
+        "mediaId": "{{ $item.mediaId }}",
+        "index": "{{ index }}",
+        "value": "{{ $item.value }}"
+      }
+    },
+    "clickSwiper": {
+      "type": "deeplink",
+      "uri": "{{$item.uri}}",
+      "package": "{{$item.package}}",
+      "params": {
+        "mediaId": "{{ $item.mediaId }}",
+        "isFromOplusSeedling": "true"
+      }
+    }
+  },
+  "styles": {},
+  "apiVersion": {}
+}
