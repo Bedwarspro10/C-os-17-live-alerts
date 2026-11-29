@@ -8,14 +8,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowInsets
 import android.view.WindowManager
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -106,7 +99,13 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
         cutout.value = readCutout(null)
         blurEnabled.value = readBlurEnabled()
 
-        val capsule = newComposeView { CapsuleContent() }
+        val capsule = newComposeView { CapsuleContent() }.apply {
+            setOnApplyWindowInsetsListener { v, insets ->
+                cutout.value = readCutout(insets)
+                v.onApplyWindowInsets(insets)
+                insets
+            }
+        }
         val stack = newComposeView { StackContent() }.apply {
             // Tapping anywhere outside the cards folds the stack back into the capsule.
             setOnTouchListener { _, ev ->
@@ -159,6 +158,7 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
 
     fun refreshCutout() {
         cutout.value = readCutout(null)
+        capsuleView?.requestApplyInsets()
     }
 
     private fun newComposeView(content: @Composable () -> Unit) = ComposeView(context).apply {
@@ -171,9 +171,6 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
 
     // ---------------------------------------------------------------- window params
 
-    private var capsuleKey: List<Int>? = null
-    private var stackKey: List<Int>? = null
-
     private fun applyParams() {
         val s = SettingsStore.state.value
         val c = cutout.value
@@ -184,13 +181,6 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
         // Capsule: centred on the detected cutout (never a hard-coded device position).
         capsuleParams.x = (c.centerX - screenW / 2f + s.offsetXDp * d).roundToInt()
         capsuleParams.y = (c.centerY - pillH / 2f + s.offsetYDp * d).roundToInt()
-        // Fixed window size (widest case incl. both badge gutters): Compose animates inside it, so the
-        // window is never re-measured mid-animation and cannot jitter. Even pixel width keeps it pixel-exact.
-        val slotDp = CapsuleSpec.CompactSlot.value + s.extraWidthDp
-        val cutDp = c.width / d + CapsuleSpec.EarMargin.value * 2f
-        val gutterDp = CapsuleSpec.CompactHeight.value + 6f
-        capsuleParams.width = ((cutDp + slotDp * 2f + gutterDp * 2f) * d).roundToInt() and 1.inv()
-        capsuleParams.height = pillH.roundToInt()
 
         // Stack: centred on the screen, directly under the cutout.
         stackParams.x = 0
@@ -205,16 +195,17 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
             stackParams.blurBehindRadius = 0
         }
 
-        val ck = listOf(capsuleParams.x, capsuleParams.y, capsuleParams.width, capsuleParams.height)
-        if (ck != capsuleKey) {
-            capsuleKey = ck
-            capsuleView?.takeIf { it.isAttachedToWindow }?.let { runCatching { wm.updateViewLayout(it, capsuleParams) } }
-        }
-        val sk = listOf(stackParams.x, stackParams.y, stackParams.flags, stackParams.blurBehindRadius)
-        if (sk != stackKey) {
-            stackKey = sk
-            stackView?.takeIf { it.isAttachedToWindow }?.let { runCatching { wm.updateViewLayout(it, stackParams) } }
-        }
+        capsuleView?.takeIf { it.isAttachedToWindow }?.let { runCatching { wm.updateViewLayout(it, capsuleParams) } }
+        stackView?.takeIf { it.isAttachedToWindow }?.let { runCatching { wm.updateViewLayout(it, stackParams) } }
+    }
+
+    /** The media-output panel is only offered when some activity on this device can handle it. */
+    private val outputPanelAvailable: Boolean by lazy {
+        val pm = context.packageManager
+        listOf(
+            Intent("com.android.settings.panel.action.MEDIA_OUTPUT"),
+            Intent(Settings.Panel.ACTION_VOLUME)
+        ).any { pm.resolveActivity(it, 0) != null }
     }
 
     private fun readBlurEnabled(): Boolean = runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
@@ -228,10 +219,7 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
 
     private fun readCutout(insets: WindowInsets?): CutoutInfo {
         val bounds = wm.currentWindowMetrics.bounds
-        // Absolute (display) coordinates only. View insets are relative to the window's own position, so
-        // reading them after moving the window moved the cutout again -> the capsule kept shifting/shaking.
-        val cut = runCatching { context.display?.cutout }.getOrNull()
-            ?: runCatching { wm.currentWindowMetrics.windowInsets.displayCutout }.getOrNull()
+        val cut = (insets ?: wm.currentWindowMetrics.windowInsets).displayCutout
         val rect = cut?.boundingRects
             ?.filter { it.top <= 1 && it.width() > 0 }
             ?.minByOrNull { abs(it.exactCenterX() - bounds.width() / 2f) }
@@ -265,7 +253,8 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
 
     @Composable
     private fun CapsuleContent() {
-        val alerts by AlertRepository.alerts.collectAsState()
+        val all by AlertRepository.alerts.collectAsState()
+        val alerts = all.filter { it.capsuleVisible }
         val selected by AlertRepository.selectedId.collectAsState()
         val expanded by AlertRepository.expanded.collectAsState()
         val settings by SettingsStore.state.collectAsState()
@@ -281,17 +270,15 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
             screenWidth = screenWidthDp
         )
 
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LiveAlertCapsule(
-                alerts = alerts,
-                primaryIndex = AlertRepository.primaryIndex(alerts, selected),
-                expanded = expanded,
-                layout = layout,
-                glowEnabled = settings.contourGlow,
-                onToggleExpand = { AlertRepository.toggleExpanded() },
-                onCycle = { AlertRepository.cycle(it) }
-            )
-        }
+        LiveAlertCapsule(
+            alerts = alerts,
+            primaryIndex = AlertRepository.primaryIndex(alerts, selected),
+            expanded = expanded,
+            layout = layout,
+            glowEnabled = settings.contourGlow,
+            onToggleExpand = { AlertRepository.toggleExpanded() },
+            onCycle = { AlertRepository.cycle(it) }
+        )
     }
 
     @Composable
@@ -303,38 +290,28 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
 
         if (!settings.enabled) return
 
-        // Cards are authored for a ~411dp-wide phone. On displays with a lower density (wider in dp) they
-        // looked tiny, so the whole stack (cards, text, icons) is scaled up to fill the width. 0 = auto.
-        val baseDensity = LocalDensity.current
-        val screenDp = wm.currentWindowMetrics.bounds.width() / baseDensity.density
-        val autoScale = ((screenDp - 8f) /
-            (CapsuleSpec.CardWidthMax.value + CapsuleSpec.StackSideInset.value * 2f)).coerceIn(1f, 1.8f)
-        val scale = if (settings.uiScale > 0f) settings.uiScale else autoScale
-        val totalWidth = minOf(
-            CapsuleSpec.CardWidthMax + CapsuleSpec.StackSideInset * 2,
-            ((screenDp / scale) - 8f).dp
-        )
+        val d = density
+        val screenWidthDp = (wm.currentWindowMetrics.bounds.width() / d).dp
+        val totalWidth = minOf(CapsuleSpec.CardWidthMax + CapsuleSpec.StackSideInset * 2, screenWidthDp - 8.dp)
         val handlers = remember {
             CardHandlers(
                 onAction = { AlertRepository.perform(it) },
                 onMedia = { id, action, frac -> AlertRepository.mediaAction(id, action, frac) },
-                onOutput = { openAudioOutput(it) }
+                onOutput = { openAudioOutput(it) },
+                onMediaCustom = { id, action -> AlertRepository.mediaCustom(id, action) },
+                outputAvailable = outputPanelAvailable
             )
         }
 
-        CompositionLocalProvider(
-            LocalDensity provides Density(baseDensity.density * scale, baseDensity.fontScale)
-        ) {
-            LiveAlertStack(
-                alerts = alerts,
-                visible = expanded,
-                blurActive = settings.blur && blurOn,
-                width = totalWidth,
-                handlers = handlers,
-                onCollapse = { AlertRepository.setExpanded(false) },
-                onDismiss = { AlertRepository.dismiss(it) },
-                onOpen = { open(it) }
-            )
-        }
+        LiveAlertStack(
+            alerts = alerts,
+            visible = expanded,
+            blurActive = settings.blur && blurOn,
+            width = totalWidth,
+            handlers = handlers,
+            onCollapse = { AlertRepository.setExpanded(false) },
+            onDismiss = { AlertRepository.dismiss(it) },
+            onOpen = { open(it) }
+        )
     }
 }
