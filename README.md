@@ -1,28 +1,19 @@
-# Live Alerts (ColorOS 17 capsule for Motorola / Hello UI)
+# ColorOS 17 Seedling Music Live Alert — app port
 
-Open this folder in Android Studio (Ladybug+ / JDK 17) → Sync → Run.
-Android Studio generates the Gradle wrapper jar; `gradle/wrapper/gradle-wrapper.properties` pins Gradle 8.13.
+This project is the modified `C-os-17-live-alerts-main` application. It presents one music Live Alert flow: a compact Seedling-style capsule and its expanded horizontal media card.
 
-## First run
-1. Grant: Display over other apps → Notification access → Unrestricted battery → (optional) Accessibility for lock screen.
-2. Tap **Test alerts → Full stack** (recording + stopwatch + music + hotspot, all open at once), or fire single alerts. Fire two to see the capsule's split badge.
-3. Calibrate with the sliders (X / Y / extra width). Cutout is auto-detected from `DisplayCutout`.
+## What changed
 
-## Where to tune
-- `ui/CapsuleSpec.kt` — every dp value and spring constant from `specs_reference.txt`; ASSUMED ones are labelled.
-- `parser/Heuristics.kt` — ETA regex and order/ride stage keywords.
-- `parser/NotificationRouter.kt` — per-app parsing.
+- The runtime alert pipeline is limited to active media sessions.
+- The prior general notification routing, synthetic test-alert source and charging-alert source were removed.
+- The actual plugin's `media_card_section.xml`, `MediaControl.upk`, Lottie/SVG/PNG assets and AGSL shader source were inspected and retained as original references/assets. The original Seedling capsule background/foreground shape XMLs are also used directly by the runtime capsule.
+- The runtime media-card layout and view hosts adapt OEM-only widgets to app-owned Android views while retaining source dimensions, visual hierarchy, shader source and source-derived values.
+- The card and capsule share the same public Android media-session model.
 
-## Assets used
-- `drawable/scenario_capsule_light_wheel.webp` → contour glow ring (`ContourGlowBox`).
-- `drawable/capsule_aggregate_icon.xml` → fallback icon; `capsule_stat_highlight_call.xml` → call badge.
-- `raw/` → audio_bars_playing, ic_volume_alarm_light, qs_hotspot…, play_button_to_pause_button, battery_charging (unused), coui_lottie_loading_small (unused).
-  Other Lottie files in your zip have mixed-case names (illegal as Android raw resources) or are unrelated (biometric, gesture guides).
+## Build
 
+Open the project root in Android Studio with JDK 17 and Android SDK platform 36 installed. The supplied project includes Gradle 8.13 distribution settings but does not include the `gradlew` launcher scripts or wrapper JAR; use an installed Gradle 8.13 (or generate a wrapper) before syncing and running the `app` debug build. This execution environment had no Gradle executable or Android SDK, so no APK build is claimed.
 
-## ColorOS 17 upgrade (this revision)
-See `IMPLEMENTATION_REPORT.md` for the full change list, what is real vs. demo-only, and open limitations.
-- `ui/GlassSurface.kt` – the single black-glass material used by every card.
-- `ui/AlertCards.kt`, `ui/CardIcons.kt` – recording, stopwatch/timer, music, hotspot, call, charging, generic cards.
-- `ui/LiveAlertStack.kt` – stacked cards, per-card swipe dismissal, spring item animations.
-- `service/ChargingMonitor.kt` – charging alert (registered/unregistered by the overlay service).
+## Audit
+
+Read [`OEM_PORT_AUDIT.md`](OEM_PORT_AUDIT.md) for the exact direct-reuse/adaptation/replacement decisions, source paths, shader hashes, remaining limitations and verification status.
