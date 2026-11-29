@@ -1,0 +1,48 @@
+{
+	"identifier": {
+		"url": "com.android.systemui",
+		"id": "268452006",
+		"type": "seedling",
+		"version": "1.0.10",
+		"versionCode": 1000010,
+		"icons":["images/icon.png"],
+		"name": "@string:strings.name"
+	},
+	"intent": {
+		"action": ["pantanal.intent.business.app.system.AUDIO_CONTROL_PANEL_SYSTEMUI"],
+		"domain": "common"
+	},
+	"runtime": {
+		"type": "interactive",
+		"permission": [],
+		"use-software": {
+			"platform-version": 3000000
+		},
+		"support-hardware": {
+			"device": [
+				{
+					"type": "PHONE",
+					"entry": [
+						"statusbar",
+						"notification",
+						"lockscreen",
+						"secondarynotification",
+						"secondarylockscreen"
+					]
+				}
+			]
+		},
+		"interactive": {
+			"pages": [
+				"pages/index"
+			],
+			"window": {
+				"design-width": 328,
+				"auto-design-width": false
+			}
+		}
+	},
+	"meta-data": {
+		"card-config": "assets/card-config.json"
+	}
+}
