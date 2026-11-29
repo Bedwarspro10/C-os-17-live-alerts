@@ -1,0 +1,21 @@
+{
+	"card": {
+		"support": "notification_sm|notification_md|notification_lg"
+	},
+	"click": [
+		{
+			"type": "activity",
+			"packageName": "",
+			"action": "",
+			"category": "",
+			"params": {
+				"key": "value"
+			}
+		}
+	],
+	"host": {
+		"packageName": "com.android.systemui",
+		"componentName": "com.oplus.systemui.seedlingservice.baseservice.SeedlingProvider",
+		"minHostVersion": 1
+	}
+}
