@@ -1,0 +1,431 @@
+
+// MultiLight Shader - SDF Multi-Effect Overlay
+// AGSL Version (converted from WebGL2 GLSL ES 3.00)
+
+uniform int u_cornerType;
+uniform float u_commonArray[12];
+
+uniform float u_shadow;
+uniform float u_shadowArray[16];
+
+uniform float u_edge;
+uniform float u_edgeArray[20];
+
+uniform float u_circle;
+uniform float u_circleArray[14];
+uniform float u_time;
+
+float getQuadrantValue(float2 pos, float4 values) {
+    float2 s = step(float2(0.0), pos);
+    float valueTop = mix(values.x, values.y, s.x);
+    float valueBot = mix(values.w, values.z, s.x);
+    float value = mix(valueTop, valueBot, s.y);
+    return value;
+}
+
+struct CommonDataRect {
+    float2 halfResolution;
+    float2 pos;
+    float2 halfSize;
+    float coner;
+    float weight;
+    float preCalcMinC;
+};
+
+float RBoxConer(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + r;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+const float EPS = 1e-6;
+const float kAbs = 1.0;
+const float rRef = 80.0;
+const float kMax = 26.6;
+const float junctionXBand = 70.0;
+const float junctionYBand = 60.0;
+const float junctionPower = 1.0;
+
+float smoothAbsVal(float x, float k) {
+    return sqrt(x * x + k * k);
+}
+
+float smoothMaxSqrt(float a, float b, float k) {
+    float d = a - b;
+    return 0.5 * (a + b + sqrt(d * d + k * k));
+}
+
+float sdCapsule(float2 pLocal, float2 halfSize) {
+    bool isVertical = halfSize.x < halfSize.y;
+    float2 hs = isVertical ? halfSize.yx : halfSize;
+    float2 pl = isVertical ? pLocal.yx : pLocal;
+
+    float2 q = float2(smoothAbsVal(pl.x, kAbs), smoothAbsVal(pl.y, kAbs));
+    float r = hs.y;
+    float a = max(hs.x - r, 0.0);
+    float sc = r / max(rRef, 1e-3);
+    float kMaxEff = kMax * sc;
+    float xBandEff = junctionXBand * sc;
+    float yBandEff = junctionYBand * sc;
+    float s = q.x - a;
+    float xHard = max(s, 0.0);
+    float xSoft = (kMaxEff > 0.0) ? smoothMaxSqrt(s, 0.0, kMaxEff) : xHard;
+    float wx = 1.0 - smoothstep(0.0, max(xBandEff, 1e-3), abs(s));
+    float wy = smoothstep(r - max(yBandEff, 1e-3), r, q.y);
+    float w = pow(clamp(wx * wy, 0.0, 1.0), junctionPower);
+    float x = mix(xHard, xSoft, w);
+    return length(float2(x, q.y)) - r;
+}
+
+float powFast(float x, float n) {
+    x = max(x, 1e-8);
+    return exp2(log2(x) * n);
+}
+
+float lpNorm(float2 v, float n) {
+    v = abs(v);
+    float m = max(v.x, v.y);
+    if (m < 1e-8) return 0.0;
+    float2 u = v / m;
+    float s = powFast(u.x, n) + powFast(u.y, n);
+    return m * exp2(log2(max(s, EPS)) / n);
+}
+
+float lpNorm4(float2 v) {
+    v = abs(v);
+    float2 v2 = v * v;
+    float2 v4 = v2 * v2;
+    return sqrt(sqrt(max(v4.x + v4.y, 0.0)));
+}
+
+float4 normalizeRadiiIndependent(float2 halfSize, float4 r) {
+    float W = 2.0 * halfSize.x;
+    float H = 2.0 * halfSize.y;
+
+    float kTop    = min(1.0, W / max(r.x + r.y, EPS));
+    float kBottom = min(1.0, W / max(r.w + r.z, EPS));
+    float kLeft   = min(1.0, H / max(r.x + r.w, EPS));
+    float kRight  = min(1.0, H / max(r.y + r.z, EPS));
+
+    float4 k;
+    k.x = min(kTop, kLeft);
+    k.y = min(kTop, kRight);
+    k.z = min(kBottom, kRight);
+    k.w = min(kBottom, kLeft);
+
+    return r * k;
+}
+
+float sdRoundRect(float2 p, float2 halfSize, float4 r4, float n) {
+    float2 s = step(float2(0.0), p);
+
+    float rTop = mix(r4.x, r4.y, s.x);
+    float rBot = mix(r4.w, r4.z, s.x);
+    float r = mix(rTop, rBot, s.y);
+
+    float2 q = abs(p) - halfSize + float2(r);
+
+    float nClamped = max(n, 2.0);
+    float dCorner = (abs(nClamped - 4.0) < 1e-3)
+        ? lpNorm4(max(q, 0.0))
+        : lpNorm(max(q, 0.0), nClamped);
+
+    if (q.x > 0.0 && q.y > 0.0) {
+        return dCorner - r;
+    } else {
+        return max(q.x, q.y) - r;
+    }
+}
+
+float4 getNormalizedRadius(float2 halfSize, float4 radiusVec) {
+    float rMax = min(halfSize.x, halfSize.y);
+    float4 rSafe = clamp(radiusVec, float4(0.0), float4(rMax));
+    return normalizeRadiiIndependent(halfSize, rSafe);
+}
+
+float smoothSDF_D(float2 p, float2 b, float corner, float weight) {
+    float4 cornerRadius_S1 = float4(corner);
+    float rectSdf = 0.0;
+    if (weight < 2.0) {
+        if (weight > 1.005) {
+            float4 r4 = getNormalizedRadius(b, cornerRadius_S1);
+            float t = smoothstep(2.0, 1.0, weight);
+            float d_G2 = sdRoundRect(p, b, r4, 2.0);
+            float d_Capsule = sdCapsule(p, b);
+            rectSdf = mix(d_G2, d_Capsule, t);
+        } else {
+            rectSdf = sdCapsule(p, b);
+        }
+    } else {
+        float4 r4 = getNormalizedRadius(b, cornerRadius_S1);
+        rectSdf = sdRoundRect(p, b, r4, weight);
+    }
+    return rectSdf;
+}
+
+float noise(float2 p) {
+    return fract(sin(dot(p.yx, float2(79.1214, 78.233))) * 43760.5453);
+}
+
+float softLight(float A, float B) {
+    float l = B - (1.0 - 2.0 * A) * B * (1.0 - B);
+    float h = B + (2.0 * A - 1.0) * (sqrt(B) - B);
+    return mix(l, h, step(0.5, A));
+}
+
+float4 blendShadowColor(CommonDataRect rectData, float4 color, float d, float2 fragCoord) {
+    float2 uFadeAlpha = float2(u_shadowArray[0], u_shadowArray[1]);
+    float3 uFadeInColor = float3(u_shadowArray[2], u_shadowArray[3], u_shadowArray[4]);
+    float uFadeIn = u_shadowArray[5];
+    float2 uFadeOffset = float2(u_shadowArray[6], u_shadowArray[7]);
+    float2 uFadeScale = float2(u_shadowArray[8], u_shadowArray[9]);
+    float uFadeInPara = u_shadowArray[10];
+    float3 uFadeOutColor = float3(u_shadowArray[11], u_shadowArray[12], u_shadowArray[13]);
+    float uFadeOut = u_shadowArray[14];
+    float uFadeOutPara = u_shadowArray[15];
+
+    float2 fadeConer = min(float2(rectData.preCalcMinC), float2(uFadeIn, uFadeOut) * 1.2);
+    fadeConer.y = max(fadeConer.y, rectData.coner);
+
+    float fadeInAlpha = 0.0;
+    float fadeOutAlpha = 0.0;
+
+    if (uFadeAlpha.x > 0.001) {
+        float2 pos_new = rectData.pos - uFadeOffset;
+        fadeConer.x = max(fadeConer.x, getQuadrantValue(pos_new,
+            float4(u_commonArray[6], u_commonArray[7], u_commonArray[8], u_commonArray[9])));
+        float fadeLine = uFadeIn * -1.0;
+        float fadeSdf = fadeLine;
+        float2 halfSizeFade = rectData.halfSize * uFadeScale;
+
+        if ((abs(pos_new.x) > (halfSizeFade.x - fadeConer.x))
+            || (abs(pos_new.y) > (halfSizeFade.y - fadeConer.x))
+            || (u_cornerType != 1 && rectData.weight < 2.0))
+        {
+            if (u_cornerType == 1) {
+                fadeSdf = RBoxConer(pos_new, halfSizeFade, fadeConer.x);
+            } else {
+                fadeSdf = smoothSDF_D(pos_new, halfSizeFade, fadeConer.x, rectData.weight);
+            }
+            float alpha = smoothstep(fadeLine, 0.0, fadeSdf);
+            float alpha_6 = alpha * alpha * alpha;
+            alpha_6 *= alpha_6;
+            alpha = mix(alpha, alpha_6, uFadeInPara);
+            alpha = alpha * uFadeAlpha.x;
+            fadeInAlpha = alpha;
+        }
+    }
+
+    if (uFadeAlpha.y > 0.001) {
+        float fadeLine = uFadeOut * -1.0;
+        float fadeSdf = fadeLine;
+
+        if ((abs(rectData.pos.x) > (rectData.halfSize.x - fadeConer.y))
+            || (abs(rectData.pos.y) > (rectData.halfSize.y - fadeConer.y))
+            || (u_cornerType != 1 && rectData.weight < 2.0))
+        {
+            if (abs(fadeConer.y - rectData.coner) < 0.001) {
+                fadeSdf = d;
+            } else {
+                if (u_cornerType == 1) {
+                    fadeSdf = RBoxConer(rectData.pos, rectData.halfSize, fadeConer.y);
+                } else {
+                    fadeSdf = smoothSDF_D(rectData.pos, rectData.halfSize, fadeConer.y, rectData.weight);
+                }
+            }
+            float alpha = smoothstep(fadeLine, 0.0, fadeSdf);
+            float alpha_6 = alpha * alpha * alpha;
+            alpha_6 *= alpha_6;
+            alpha = mix(alpha, alpha_6, uFadeOutPara);
+            alpha *= uFadeAlpha.y;
+            fadeOutAlpha = alpha;
+        }
+    }
+
+    float2 uv_pos = fragCoord / 1080.0;
+    float n = clamp((noise(uv_pos) - 0.5) * 0.01 + 0.5, 0.0, 1.0);
+    fadeInAlpha = clamp(softLight(n, fadeInAlpha), 0.0, 1.0);
+    fadeOutAlpha = clamp(softLight(n, fadeOutAlpha), 0.0, 1.0);
+
+    float4 colorIn = float4(uFadeInColor, fadeInAlpha);
+    colorIn.rgb *= colorIn.a;
+    float4 colorOut = float4(uFadeOutColor, fadeOutAlpha);
+    colorOut.rgb *= colorOut.a;
+
+    float4 fadeColor = float4(0.0);
+    fadeColor.rgb = colorIn.rgb * (1.0 - colorOut.a) + colorOut.rgb;
+    fadeColor.a = colorIn.a * (1.0 - colorOut.a) + colorOut.a;
+
+    float4 reColor = float4(0.0);
+    reColor.rgb = color.rgb * (1.0 - fadeColor.a) + fadeColor.rgb;
+    reColor.a = color.a * (1.0 - fadeColor.a) + fadeColor.a;
+    return reColor;
+}
+
+float getDis(float2 pos, float2 halfsize) {
+    float2 rect = abs(pos - halfsize);
+    return rect.x + rect.y;
+}
+
+float4 blendEdge(CommonDataRect rectData, float4 color, float d) {
+    float3 uRectLineColorStart = float3(u_edgeArray[0], u_edgeArray[1], u_edgeArray[2]);
+    float3 uRectLineColorEnd = float3(u_edgeArray[3], u_edgeArray[4], u_edgeArray[5]);
+    float2 uRectLineNear = float2(u_edgeArray[6], u_edgeArray[7]);
+    float2 uRectLineFar = float2(u_edgeArray[8], u_edgeArray[9]);
+    float2 uRectLineAlpha = float2(u_edgeArray[10], u_edgeArray[11]);
+    float4 uRectLineFade = float4(u_edgeArray[12], u_edgeArray[13], u_edgeArray[14], u_edgeArray[15]);
+    float uAngle = u_edgeArray[16];
+    float uRectLinePara = u_edgeArray[17];
+    float uRectLineColorPara = u_edgeArray[18];
+
+    float2 rectLineNear = uRectLineNear;
+    rectLineNear.y += uRectLineNear.x;
+    float2 rectLineFar = uRectLineFar;
+    rectLineFar.y += uRectLineFar.x;
+    float4 rectLineFade = uRectLineFade;
+    rectLineFade.yw += rectLineFade.xz;
+
+    if (d < -max(rectLineNear.y, rectLineFar.y)) {
+        return color;
+    }
+
+    float distanceAll = (rectData.halfSize.x + rectData.halfSize.y) * 2.0;
+    float2 halfSize = rectData.halfSize;
+
+    float ratio = mod(uAngle + rectData.halfSize.x / distanceAll * 0.5 + 0.5, 1.0);
+    float2 dir_pos = normalize(rectData.pos);
+    float2 dirAbs_pos = abs(dir_pos);
+    float2 pos_n = min(float2(dirAbs_pos.xy * halfSize.yx / max(float2(0.001), dirAbs_pos.yx)), halfSize) * sign(dir_pos);
+    float2 halfSize_symobol = float2(-halfSize.y, halfSize.x);
+    float flag = mix(-1.0, 1.0, step(ratio, 0.5)) * dot(halfSize_symobol, pos_n);
+    float dis_point = distanceAll * min(ratio, 1.0 - ratio) * 2.0;
+    float dis_pos = getDis(pos_n, halfSize);
+    float distance_near = mix(dis_point + dis_pos, abs(dis_point - dis_pos), step(0.0, flag));
+    distance_near = min(2.0 * distanceAll - distance_near, distance_near);
+    float lineNearAlpha = smoothstep(rectLineFade.y * distanceAll, rectLineFade.x * distanceAll, distance_near);
+    float lineFarAlpha = smoothstep(rectLineFade.w * distanceAll, rectLineFade.z * distanceAll, distanceAll - distance_near);
+
+    float lineNearSdf = smoothstep(-rectLineNear.y, -rectLineNear.x, d);
+    float lineFarSdf = smoothstep(-rectLineFar.y, -rectLineFar.x, d);
+
+    float lineNearSdf_6 = lineNearSdf * lineNearSdf * lineNearSdf;
+    lineNearSdf_6 *= lineNearSdf_6;
+    lineNearSdf = mix(lineNearSdf, lineNearSdf_6, uRectLinePara);
+    float lineFarSdf_6 = lineFarSdf * lineFarSdf * lineFarSdf;
+    lineFarSdf_6 *= lineFarSdf_6;
+    lineFarSdf = mix(lineFarSdf, lineFarSdf_6, uRectLinePara);
+
+    float colorNearMix = smoothstep(rectLineFade.y * distanceAll, 0.0, distance_near);
+    float colorNearMix_6 = colorNearMix * colorNearMix * colorNearMix;
+    colorNearMix_6 *= colorNearMix_6;
+    colorNearMix = mix(colorNearMix, colorNearMix_6, uRectLineColorPara);
+
+    float colorFarMix = smoothstep(rectLineFade.w * distanceAll, 0.0, distanceAll - distance_near);
+    float colorFarMix_6 = colorNearMix * colorNearMix * colorNearMix;
+    colorFarMix_6 *= colorFarMix_6;
+    colorFarMix = mix(colorFarMix, colorFarMix_6, uRectLineColorPara);
+
+    float4 colorNear = float4(mix(uRectLineColorEnd, uRectLineColorStart, colorNearMix), lineNearAlpha * uRectLineAlpha.x * lineNearSdf);
+    float4 colorFar = float4(mix(uRectLineColorEnd, uRectLineColorStart, colorFarMix), lineFarAlpha * uRectLineAlpha.y * lineFarSdf);
+
+    colorNear.rgb *= colorNear.a;
+    colorFar.rgb *= colorFar.a;
+
+    float4 rectLineColor;
+    rectLineColor.rgb = colorFar.rgb * (1.0 - colorNear.a) + colorNear.rgb;
+    rectLineColor.a = colorFar.a * (1.0 - colorNear.a) + colorNear.a;
+
+    float4 reColor = float4(0.0);
+    reColor.rgb = color.rgb * (1.0 - rectLineColor.a) + rectLineColor.rgb;
+    reColor.a = color.a * (1.0 - rectLineColor.a) + rectLineColor.a;
+    return reColor;
+}
+
+// Ring-band mask: rises from (factor.x - factor.z) to factor.x, plateau over
+// factor.y, then falls over factor.w. factor scaled by (u_resolution.x*0.000926)
+// where u_resolution.x is supplied via u_commonArray[0].
+float getCircleMask(float2 pos, float4 factor, float alpha, float2 scl) {
+    float2 circlePos1 = pos * scl;
+    float circleLen = length(circlePos1);
+    float ratio = u_commonArray[0] * 0.000926;
+    float4 u_CircleRadFactor = factor * ratio;
+    float circleMask = (smoothstep(u_CircleRadFactor.x - u_CircleRadFactor.z, u_CircleRadFactor.x, circleLen)
+        - smoothstep(u_CircleRadFactor.x + u_CircleRadFactor.y,
+                     u_CircleRadFactor.x + u_CircleRadFactor.y + u_CircleRadFactor.w,
+                     circleLen)) * alpha;
+    return circleMask;
+}
+
+float4 blendCircle(CommonDataRect rectData, float4 color) {
+    float2 uCirclePos = float2(u_circleArray[0], u_circleArray[1]); // reference pixels (same space as rectData.pos)
+    float uCircleSpeed = u_circleArray[2];
+    float uCircleFrequence = u_circleArray[3];
+    float uCircleAlpha = u_circleArray[4];
+    float3 uCircleColor = float3(u_circleArray[5], u_circleArray[6], u_circleArray[7]);
+    float2 uCircleWidth2 = float2(u_circleArray[8], u_circleArray[9]); // dist width range
+    float4 uCircleMaskDis = float4(u_circleArray[10], u_circleArray[11], u_circleArray[12], u_circleArray[13]); // ring mask params
+
+    float distFromCenter = length(rectData.pos - uCirclePos);
+
+    float circleMask = getCircleMask(rectData.pos - uCirclePos, uCircleMaskDis, 1.0, float2(1.0));
+    if (circleMask < 0.001)
+        return color;
+
+    float t = clamp(distFromCenter / uCircleMaskDis.x, 0.0, 1.0);
+    float widthByDist = mix(uCircleWidth2.x, uCircleWidth2.y, t);
+
+    // animation distance (same "pixel space" unit as distFromCenter)
+    float animDis = distFromCenter - u_time * uCircleSpeed * 1000.0;
+    float dis = sin(animDis * 6.2831285 / uCircleFrequence) + widthByDist;
+    dis = clamp(dis, 0.0, 1.0);
+    dis *= dis;
+    dis *= uCircleAlpha;
+
+    // apply mask falloff
+    dis *= circleMask;
+    if (dis < 0.001)
+        return color;
+
+    float4 maskColor = float4(uCircleColor, 1.0) * dis;
+    float4 retColor;
+    retColor.rgb = color.rgb * (1.0 - maskColor.a) + maskColor.rgb;
+    retColor.a = color.a * (1.0 - maskColor.a) + maskColor.a;
+    return retColor;
+}
+
+half4 main(float2 fragCoord) {
+    CommonDataRect rectData;
+    rectData.halfResolution = float2(u_commonArray[0], u_commonArray[1]) * 0.5;
+    rectData.pos = fragCoord - float2(u_commonArray[2], u_commonArray[3]) - rectData.halfResolution;
+    rectData.halfSize = float2(u_commonArray[4], u_commonArray[5]) * 0.5;
+    rectData.coner = getQuadrantValue(rectData.pos,
+        float4(u_commonArray[6], u_commonArray[7], u_commonArray[8], u_commonArray[9]));
+    rectData.weight = u_commonArray[10];
+    rectData.preCalcMinC = min(rectData.halfSize.x, rectData.halfSize.y);
+
+    float d = 0.0;
+    if (u_cornerType == 1) {
+        d = RBoxConer(rectData.pos, rectData.halfSize, rectData.coner);
+    } else {
+        d = smoothSDF_D(rectData.pos, rectData.halfSize, rectData.coner, rectData.weight);
+    }
+
+    float shape = smoothstep(1.0, -1.0, d);
+
+    if (shape < 0.001) {
+        return half4(0.0);
+    }
+
+    float4 color = float4(0.0);
+
+    if (u_shadow > 0.5) {
+        color = blendShadowColor(rectData, color, d, fragCoord);
+    }
+    if (u_circle > 0.5) {
+        color = blendCircle(rectData, color);
+    }
+    if (u_edge > 0.5) {
+        color = blendEdge(rectData, color, d);
+    }
+
+    return half4(color * shape);
+}

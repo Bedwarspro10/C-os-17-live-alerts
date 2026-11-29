@@ -1,0 +1,100 @@
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SpreadLight Shader - Pixel-space cone spread/bloom (no input texture)
+// AGSL Version (converted from WebGL2 GLSL ES 3.00)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+uniform float2 u_resolution;
+uniform float u_density;
+uniform float u_alpha;
+uniform float Anti;
+
+uniform float2 u_rectPos;
+uniform float is_RTL;
+
+uniform float u_spotRadius;
+
+uniform float u_alpha1;
+uniform float u_alpha2;
+uniform float3 u_startColor;
+uniform float3 u_endColor;
+
+uniform float u_height;
+uniform float u_height2;
+uniform float u_heightFalloff;
+
+uniform float w0;
+uniform float coneK;
+uniform float second_coneK;
+uniform float axialFalloff;
+uniform float radialFalloff;
+
+float4 getBloom(float2 q, float cone, float alpha, float pixelScale, float height, float2 fragCoord) {
+    float feather = 1.0 * pixelScale;
+    float xp = max(-q.x, 0.0);
+
+    float w0_px = w0 * pixelScale;
+    float wCone = cone * max(xp, 0.0) + w0_px;
+
+    float t = smoothstep(0.0, 0.0, xp);
+    float w = mix(w0_px, wCone, t);
+
+    float d = abs(q.y) - w;
+    float edgeMask = 1.0 - smoothstep(0.0, feather * 2.0, d);
+
+    float rNorm = abs(q.y) / (w + 1e-4);
+    float radial = exp(-radialFalloff * rNorm * rNorm);
+
+    float xpNorm = xp / (u_spotRadius + 1e-4);
+    float axial = exp(-axialFalloff * xpNorm);
+
+    float intensity = edgeMask * (alpha * radial * axial);
+    intensity *= smoothstep(0.0, 0.03 * pixelScale, xp);
+
+    float maxHeight = u_spotRadius * height;
+    float circDist = length(fragCoord - u_rectPos);
+    float circFactor = circDist / (maxHeight + 1e-4);
+    float heightAttenuation = exp(-u_heightFalloff * circFactor * circFactor);
+
+    float toPoint = 1.0 / 255.0;
+    float3 glowColor = mix(u_startColor, u_endColor, circFactor);
+    return float4(
+        glowColor * float3(intensity * heightAttenuation) * toPoint,
+        intensity * heightAttenuation
+    );
+}
+
+half4 main(float2 fragCoord) {
+    if (u_alpha <= 0.001) {
+        return half4(float4(0.0));
+    }
+
+    float globalDensity = u_density * 0.334;
+
+    // Pixel position relative to screen center
+    float2 pixelPos = fragCoord - u_resolution * 0.5;
+    float pixelScale = u_spotRadius;
+
+    float densityOffset = globalDensity * 0.015 * u_spotRadius;
+
+    float spotX = 0.0;
+    if (is_RTL < 0.5) {
+        spotX = u_rectPos.x - 0.5 * u_resolution.x + densityOffset;
+    } else {
+        spotX = u_rectPos.x - 0.5 * u_resolution.x - densityOffset;
+    }
+
+    float2 q = pixelPos - float2(spotX, u_rectPos.y - 0.5 * u_resolution.y);
+    if (is_RTL > 0.5) {
+        q.x = -q.x;
+    }
+
+    if (q.x > 0.0) {
+        return half4(float4(0.0));
+    }
+
+    float4 bloom1 = getBloom(q, coneK, u_alpha1 * u_alpha, pixelScale, u_height, fragCoord);
+    float4 bloom2 = getBloom(q, second_coneK, u_alpha2 * u_alpha, pixelScale, u_height2, fragCoord);
+    float4 outColor = bloom1 * (1.0 - bloom2.a) + bloom2;
+    return half4(outColor);
+}
