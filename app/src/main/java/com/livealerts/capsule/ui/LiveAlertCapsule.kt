@@ -189,8 +189,9 @@ private fun CompactTrail(alert: LiveAlert) {
     when {
         alert.kind == AlertKind.MEDIA -> {
             val playing = alert.media?.isPlaying == true
-            if (playing) WhiteLottie(R.raw.audio_bars_playing, Modifier.size(CapsuleSpec.CompactIcon + 4.dp))
-            else Icon(Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(CapsuleSpec.CompactIcon))
+            // Seedling plugin assets: voiceprint Lottie while playing, static pause voiceprint when paused.
+            if (playing) WhiteLottie(R.raw.seedling_voiceprint_dark, Modifier.size(CapsuleSpec.CompactIcon + 4.dp))
+            else Image(painterResource(R.drawable.seedling_pause_static_voiceprint_dark), null, Modifier.size(CapsuleSpec.CompactIcon))
         }
         else -> {
             val text = rememberAlertText(alert)

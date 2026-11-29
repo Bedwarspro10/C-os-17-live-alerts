@@ -76,7 +76,10 @@ import com.livealerts.capsule.model.MediaAction
 class CardHandlers(
     val onAction: (AlertAction) -> Unit,
     val onMedia: (String, MediaAction, Float) -> Unit,
-    val onOutput: (LiveAlert) -> Unit
+    val onOutput: (LiveAlert) -> Unit,
+    val onMediaCustom: (String, String) -> Unit = { _, _ -> },
+    /** True only if the system media-output panel can actually be opened on this device. */
+    val outputAvailable: Boolean = false
 )
 
 internal fun accentFor(kind: AlertKind): Color = when (kind) {
@@ -98,7 +101,7 @@ fun AlertCard(alert: LiveAlert, blurActive: Boolean, handlers: CardHandlers, mod
     when {
         alert.kind == AlertKind.SCREEN_RECORD -> RecordCard(alert, blurActive, handlers, modifier)
         alert.kind == AlertKind.STOPWATCH || alert.kind == AlertKind.TIMER -> ClockCard(alert, blurActive, handlers, modifier)
-        alert.kind == AlertKind.MEDIA && alert.media != null -> MusicCard(alert, blurActive, handlers, modifier)
+        alert.kind == AlertKind.MEDIA && alert.media != null -> SeedlingMusicCard(alert, blurActive, handlers, modifier)
         alert.kind == AlertKind.HOTSPOT -> HotspotCard(alert, blurActive, handlers, modifier)
         alert.kind == AlertKind.CALL -> CallCard(alert, blurActive, handlers, modifier)
         alert.kind == AlertKind.CHARGING -> ChargingCard(alert, blurActive, modifier)
@@ -336,72 +339,6 @@ private fun ClockCard(alert: LiveAlert, blurActive: Boolean, h: CardHandlers, mo
                 Spacer(Modifier.width(10.dp))
                 GlassCircleButton(54.dp, GlassGrey, "Lap", { h.onAction(it) }) {
                     Icon(Icons.Rounded.Flag, null, tint = Color.White, modifier = Modifier.size(24.dp))
-                }
-            }
-        }
-    }
-}
-
-// ============================================================================ music
-
-@Composable
-private fun MusicCard(alert: LiveAlert, blurActive: Boolean, h: CardHandlers, modifier: Modifier) {
-    val media = alert.media ?: return
-    val position by rememberMediaPosition(media)
-    val frac = if (media.durationMs > 0) position / media.durationMs.toFloat() else 0f
-    val dominant = rememberDominantColor(alert.art, accentFor(AlertKind.MEDIA))
-    val glowColor = androidx.compose.ui.graphics.lerp(dominant, Color.White, 0.35f)
-
-    GlassSurface(modifier.fillMaxWidth(), tint = dominant, tint2 = Color(0xFFFF9A3C), blurActive = blurActive) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Box(
-                    Modifier.size(58.dp).clip(RoundedCornerShape(13.dp))
-                        .background(Brush.linearGradient(listOf(dominant.copy(alpha = 0.9f), Color(0xFF3A1C71)))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val art = alert.art
-                    if (art != null) Image(art.asImageBitmap(), null, Modifier.size(58.dp), contentScale = ContentScale.Crop)
-                    else Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(28.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f).padding(top = 2.dp)) {
-                    T(alert.title, 19.sp, weight = FontWeight.Bold)
-                    if (alert.subtitle.isNotBlank()) T(alert.subtitle, 15.sp, color = Color.White.copy(alpha = 0.62f))
-                }
-                Spacer(Modifier.width(10.dp))
-                val icon = alert.appIcon
-                if (icon != null) {
-                    Image(icon.asImageBitmap(), null, Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                T(formatClock(position / 1000), 13.sp, color = Color.White.copy(alpha = 0.62f), tnum = true)
-                Spacer(Modifier.width(10.dp))
-                GlowProgressBar(
-                    progress = frac, accent = glowColor, interactive = media.durationMs > 0,
-                    modifier = Modifier.weight(1f),
-                    onSeek = { h.onMedia(alert.id, MediaAction.SEEK, it) }
-                )
-                Spacer(Modifier.width(10.dp))
-                T(if (media.durationMs > 0) formatClock(media.durationMs / 1000) else "--:--", 13.sp, color = Color.White.copy(alpha = 0.62f), tnum = true)
-            }
-            Spacer(Modifier.height(2.dp))
-            Box(Modifier.fillMaxWidth().height(60.dp)) {
-                Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-                    GlassCircleButton(48.dp, Color.Transparent, "Previous", { h.onMedia(alert.id, MediaAction.PREVIOUS, 0f) }) {
-                        SkipGlyph(forward = false)
-                    }
-                    GlassCircleButton(58.dp, Color.White.copy(alpha = 0.16f), if (media.isPlaying) "Pause" else "Play", { h.onMedia(alert.id, MediaAction.PLAY_PAUSE, 0f) }) {
-                        PlayPauseLottie(media.isPlaying, Modifier.size(40.dp), tint = Color.White)
-                    }
-                    GlassCircleButton(48.dp, Color.Transparent, "Next", { h.onMedia(alert.id, MediaAction.NEXT, 0f) }) {
-                        SkipGlyph(forward = true)
-                    }
-                }
-                GlassCircleButton(44.dp, Color.Transparent, "Audio output", { h.onOutput(alert) }, Modifier.align(Alignment.CenterEnd)) {
-                    AudioOutputGlyph()
                 }
             }
         }

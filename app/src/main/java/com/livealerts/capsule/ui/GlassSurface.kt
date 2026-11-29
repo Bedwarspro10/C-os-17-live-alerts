@@ -43,6 +43,7 @@ fun GlassSurface(
     tint2: Color = tint,
     blurActive: Boolean,
     sweep: (() -> Float)? = null,
+    washAlpha: Float? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
@@ -56,7 +57,7 @@ fun GlassSurface(
                 val cr = cornerRadius.toPx()
                 val baseAlpha = if (blurActive) CapsuleSpec.GlassBaseAlphaBlur else CapsuleSpec.GlassBaseAlphaFallback
                 // Colour washes are a touch stronger without real blur, because nothing else shows through.
-                val washA = if (blurActive) 0.30f else 0.38f
+                val washA = washAlpha ?: if (blurActive) 0.30f else 0.38f
 
                 val base = CapsuleSpec.GlassBase.copy(alpha = baseAlpha)
                 val wash1 = Brush.radialGradient(
