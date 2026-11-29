@@ -1,1 +1,23 @@
-
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/seeding_card_container_root"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+    <com.oplus.systemui.plugins.seedling.card.ui.view.CardContainer
+        android:layout_gravity="center_horizontal"
+        android:id="@+id/card_container"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"/>
+    <com.oplus.systemui.plugins.seedling.card.ui.view.InstantContainer
+        android:layout_gravity="center_horizontal"
+        android:id="@+id/instant_container"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToOutline="false"/>
+</merge>
