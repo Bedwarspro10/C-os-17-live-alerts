@@ -1,1 +1,330 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  App-hosted adaptation of ColorOS 17 plugin:
+  resources/res/layout/media_card_section.xml
+  Original OPlus-only classes are replaced only at the host boundary:
+  MediaBackGroundView -> MultiLightCardBackground,
+  RotatableImageView/OplusLottieAnimationView -> ImageView + LottieAnimationView,
+  LiveAlertTextView/TimeTextView -> TextView,
+  DirectionAwareSeekBar -> SeedlingConicSeekBar.
+  Dimensions and element order follow the original resource.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/seedling_media_card_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:background="@drawable/seedling_media_card_surface">
 
+    <com.livealerts.capsule.ui.MultiLightCardBackground
+        android:id="@+id/seedling_multilight_background"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:id="@+id/seedling_media_card_content"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
+        <RelativeLayout
+            android:id="@+id/header_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="16dp"
+            android:clipChildren="false"
+            android:clipToPadding="false">
+
+            <ImageView
+                android:id="@+id/img_album_art"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="16dp"
+                android:scaleType="centerCrop"
+                android:contentDescription="Album artwork" />
+
+            <ImageView
+                android:id="@+id/img_top_right_icon"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_alignParentEnd="true"
+                android:layout_marginEnd="16dp"
+                android:scaleType="centerCrop"
+                android:contentDescription="Music app" />
+
+            <LinearLayout
+                android:id="@+id/text_info_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_toStartOf="@id/img_top_right_icon"
+                android:layout_toEndOf="@id/img_album_art"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="12dp"
+                android:orientation="vertical">
+
+                <FrameLayout
+                    android:id="@+id/title_text_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="24dp"
+                    android:clipChildren="true">
+
+                    <TextView
+                        android:id="@+id/title_text_a"
+                        android:layout_width="match_parent"
+                        android:layout_height="24dp"
+                        android:gravity="start|center_vertical"
+                        android:maxLines="1"
+                        android:singleLine="true"
+                        android:scrollHorizontally="true"
+                        android:ellipsize="marquee"
+                        android:marqueeRepeatLimit="marquee_forever"
+                        android:focusable="true"
+                        android:focusableInTouchMode="true"
+                        android:textColor="#FFFFFFFF"
+                        android:textSize="16dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:includeFontPadding="false" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="20dp"
+                    android:layout_marginTop="2dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:id="@+id/img_content_label"
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_marginEnd="4dp"
+                        android:visibility="gone"
+                        android:contentDescription="Media source" />
+
+                    <TextView
+                        android:id="@+id/content_text_a"
+                        android:layout_width="0dp"
+                        android:layout_height="20dp"
+                        android:layout_weight="1"
+                        android:gravity="start|center_vertical"
+                        android:maxLines="1"
+                        android:singleLine="true"
+                        android:scrollHorizontally="true"
+                        android:ellipsize="marquee"
+                        android:marqueeRepeatLimit="marquee_forever"
+                        android:focusable="true"
+                        android:focusableInTouchMode="true"
+                        android:textColor="#8AFFFFFF"
+                        android:textSize="14dp"
+                        android:fontFamily="sans-serif"
+                        android:includeFontPadding="false" />
+                </LinearLayout>
+            </LinearLayout>
+        </RelativeLayout>
+
+        <LinearLayout
+            android:id="@+id/seekbar_container"
+            android:layout_width="match_parent"
+            android:layout_height="14dp"
+            android:layout_marginTop="6dp"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:clipChildren="false">
+
+            <TextView
+                android:id="@+id/tv_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:gravity="center"
+                android:textColor="#8AFFFFFF"
+                android:textSize="10dp"
+                android:fontFamily="sans-serif"
+                android:fontFeatureSettings="tnum" />
+
+            <com.livealerts.capsule.ui.SeedlingConicSeekBar
+                android:id="@+id/seekbar_progress"
+                android:layout_width="0dp"
+                android:layout_height="14dp"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:contentDescription="Track progress" />
+
+            <TextView
+                android:id="@+id/tv_duration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:gravity="center"
+                android:textColor="#8AFFFFFF"
+                android:textSize="10dp"
+                android:fontFamily="sans-serif"
+                android:fontFeatureSettings="tnum" />
+        </LinearLayout>
+
+        <!-- OEM: 42dp outer button slots; a weighted 3-button core with 21dp play margins. -->
+        <LinearLayout
+            android:id="@+id/layout_operate"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="6dp"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:layout_width="42dp"
+                android:layout_height="42dp">
+                <ImageButton
+                    android:id="@+id/btn_left"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_gravity="center"
+                    android:background="@android:color/transparent"
+                    android:scaleType="centerInside"
+                    android:padding="3dp"
+                    android:contentDescription="Additional media action" />
+                <com.airbnb.lottie.LottieAnimationView
+                    android:id="@+id/btn_left_anim"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_gravity="center"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <RelativeLayout
+                android:id="@+id/layout_operate_core"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:layoutDirection="ltr">
+
+                <FrameLayout
+                    android:id="@+id/btn_prev_container"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_toStartOf="@id/btn_play_pause_container">
+                    <ImageButton
+                        android:id="@+id/btn_prev"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_gravity="center"
+                        android:background="@android:color/transparent"
+                        android:scaleType="centerInside"
+                        android:padding="3dp"
+                        android:src="@drawable/seedling_previous_dark"
+                        android:contentDescription="Previous track" />
+                    <com.airbnb.lottie.LottieAnimationView
+                        android:id="@+id/btn_prev_anim"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_gravity="center"
+                        android:visibility="gone" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:id="@+id/btn_play_pause_container"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_centerHorizontal="true"
+                    android:layout_marginStart="21dp"
+                    android:layout_marginEnd="21dp">
+                    <ImageButton
+                        android:id="@+id/btn_play_pause"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/seedling_play_button_bg"
+                        android:scaleType="centerInside"
+                        android:padding="3dp"
+                        android:contentDescription="Play or pause" />
+                    <com.airbnb.lottie.LottieAnimationView
+                        android:id="@+id/btn_play_pause_anim"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:layout_gravity="center"
+                        android:visibility="gone" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:id="@+id/btn_next_container"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_toEndOf="@id/btn_play_pause_container">
+                    <ImageButton
+                        android:id="@+id/btn_next"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_gravity="center"
+                        android:background="@android:color/transparent"
+                        android:scaleType="centerInside"
+                        android:padding="3dp"
+                        android:src="@drawable/seedling_next_dark"
+                        android:contentDescription="Next track" />
+                    <com.airbnb.lottie.LottieAnimationView
+                        android:id="@+id/btn_next_anim"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_gravity="center"
+                        android:visibility="gone" />
+                </FrameLayout>
+            </RelativeLayout>
+
+            <FrameLayout
+                android:layout_width="42dp"
+                android:layout_height="42dp">
+                <ImageButton
+                    android:id="@+id/btn_right"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_gravity="center"
+                    android:background="@android:color/transparent"
+                    android:scaleType="centerInside"
+                    android:padding="5dp"
+                    android:src="@drawable/seedling_spotify_devices"
+                    android:contentDescription="Audio output" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- OEM optional recommendation strip. Hidden unless a provider supplies artwork. -->
+        <HorizontalScrollView
+            android:id="@+id/layout_recommend"
+            android:layout_width="match_parent"
+            android:layout_height="65dp"
+            android:layout_marginTop="14dp"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:scrollbars="none"
+            android:visibility="gone">
+            <LinearLayout
+                android:id="@+id/recommend_row"
+                android:layout_width="wrap_content"
+                android:layout_height="65dp"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <!-- OEM media_card_place_holder_height = 14dp -->
+        <View
+            android:id="@+id/ph_bottom"
+            android:layout_width="match_parent"
+            android:layout_height="14dp" />
+    </LinearLayout>
+
+    <View
+        android:id="@+id/seedling_foreground_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#FF000000"
+        android:alpha="0"
+        android:clickable="false"
+        android:focusable="false"
+        android:importantForAccessibility="no" />
+</FrameLayout>
