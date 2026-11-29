@@ -64,6 +64,7 @@ object AlertRepository {
 
     @Synchronized
     fun upsert(alert: LiveAlert) {
+        if (alert.kind != AlertKind.MEDIA || alert.media == null) return
         val visibleBefore = _alerts.value
         val prev = store.firstOrNull { it.id == alert.id }
         val isNew = prev == null
@@ -74,19 +75,10 @@ object AlertRepository {
 
         if (alert.id in dismissed) return
 
-        if (isNew && (currentPrimary == null || alert.kind.priority > currentPrimary.kind.priority)) {
+        if (isNew && (currentPrimary == null || alert.postedAt >= currentPrimary.postedAt)) {
             _selectedId.value = alert.id
         }
-        // An incoming call needs attention: open the stack by itself.
-        if (isNew && alert.kind == AlertKind.CALL && alert.incoming) {
-            autoExpanded = true
-            _expanded.value = true
-        }
-        // Call answered: fold back into the capsule (which now shows the call timer).
-        if (prev?.incoming == true && !alert.incoming && autoExpanded) {
-            autoExpanded = false
-            _expanded.value = false
-        }
+        // Seedling music remains a user-opened capsule/card pair; playback never auto-opens the card.
     }
 
     /** Replace one alert in place (used by synthetic test actions). */

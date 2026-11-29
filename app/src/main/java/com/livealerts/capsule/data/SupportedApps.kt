@@ -28,24 +28,12 @@ object SupportedApps {
     val clockPackages = setOf("com.google.android.deskclock", "com.android.deskclock")
     val knownMedia = setOf(SPOTIFY, YT_MUSIC, APPLE_MUSIC, JIOSAAVN, YOUTUBE)
 
+    // Music Live Alert is the only supported renderer in this port.
     val all = listOf(
-        SupportedApp("Spotify", SPOTIFY, "Media"),
-        SupportedApp("YouTube Music", YT_MUSIC, "Media"),
-        SupportedApp("Apple Music", APPLE_MUSIC, "Media"),
-        SupportedApp("JioSaavn", JIOSAAVN, "Media"),
-        SupportedApp("YouTube", YOUTUBE, "Media"),
-        SupportedApp("Clock timers & stopwatch", FEATURE_CLOCK, "System"),
-        SupportedApp("Phone & WhatsApp calls", FEATURE_CALLS, "System"),
-        SupportedApp("Screen recording", FEATURE_SCREEN_RECORD, "System"),
-        SupportedApp("Hotspot", FEATURE_HOTSPOT, "System"),
-        SupportedApp("Charging", FEATURE_CHARGING, "System"),
-        SupportedApp("Android Live Updates / progress", FEATURE_PROGRESS, "System"),
-        SupportedApp("Zomato", ZOMATO, "Delivery & rides"),
-        SupportedApp("Swiggy", SWIGGY, "Delivery & rides"),
-        SupportedApp("Blinkit", BLINKIT, "Delivery & rides"),
-        SupportedApp("Zepto", ZEPTO, "Delivery & rides"),
-        SupportedApp("Ola", OLA, "Delivery & rides"),
-        SupportedApp("Uber", UBER, "Delivery & rides"),
-        SupportedApp("Google Maps navigation", MAPS, "Delivery & rides")
+        SupportedApp("Spotify", SPOTIFY, "Music apps"),
+        SupportedApp("YouTube Music", YT_MUSIC, "Music apps"),
+        SupportedApp("Apple Music", APPLE_MUSIC, "Music apps"),
+        SupportedApp("JioSaavn", JIOSAAVN, "Music apps"),
+        SupportedApp("YouTube", YOUTUBE, "Music apps")
     )
 }
