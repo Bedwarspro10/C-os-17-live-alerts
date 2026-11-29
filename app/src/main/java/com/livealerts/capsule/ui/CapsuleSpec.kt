@@ -52,8 +52,8 @@ object CapsuleSpec {
     val CardPadding = 16.dp            // ASSUMED
     val GlowStroke = 2.dp              // ASSUMED contour glow ring width
 
-    // --- stacked cards (measured from the ColorOS 17 reference screenshots) ---
-    val CardWidthMax = 392.dp
+    // --- expanded Seedling media card; MediaControl.upk design-width=328dp ---
+    val CardWidthMax = 328.dp
     val CardRadius = 30.dp
     val CardGap = 8.dp
     val StackSideInset = 8.dp          // room inside the window for the soft shadow

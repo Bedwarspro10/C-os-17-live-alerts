@@ -1,0 +1,506 @@
+package com.livealerts.capsule.ui
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.view.animation.PathInterpolator
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.palette.graphics.Palette
+import androidx.core.graphics.ColorUtils
+import com.airbnb.lottie.LottieAnimationView
+import com.livealerts.capsule.R
+import com.livealerts.capsule.model.LiveAlert
+import com.livealerts.capsule.model.MediaAction
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Android-view host for the adapted OEM `media_card_section.xml` layout.
+ * OEM-private view classes are replaced by platform views and the two app-owned AGSL hosts.
+ */
+class SeedlingMediaCardView @JvmOverloads constructor(
+    context: Context
+) : FrameLayout(context) {
+    private val bgLight: MultiLightCardBackground
+    private val art: ImageView
+    private val appIcon: ImageView
+    private val contentLabel: ImageView
+    private val title: TextView
+    private val artist: TextView
+    private val elapsed: TextView
+    private val duration: TextView
+    private val seek: SeedlingConicSeekBar
+    private val left: ImageButton
+    private val prev: ImageButton
+    private val playPause: ImageButton
+    private val next: ImageButton
+    private val right: ImageButton
+    private val leftAnim: LottieAnimationView
+    private val prevAnim: LottieAnimationView
+    private val playAnim: LottieAnimationView
+    private val nextAnim: LottieAnimationView
+    private val recommendationStrip: HorizontalScrollView
+    private val recommendationRow: LinearLayout
+    private val cardContent: View
+    private val foregroundOverlay: View
+
+    private var morphAnimator: AnimatorSet? = null
+    private var isExpandedState: Boolean? = null
+    private var lastArtwork: Bitmap? = null
+    private var accentColor: Int = Color.WHITE
+    private var colorAnimator: ValueAnimator? = null
+    private var currentBlurActive: Boolean = false
+    private var boundAlert: LiveAlert? = null
+    private var boundHandlers: CardHandlers? = null
+
+    init {
+        LayoutInflater.from(context).inflate(R.layout.seedling_media_card_port, this, true)
+        clipChildren = false
+        clipToPadding = false
+        bgLight = findViewById(R.id.seedling_multilight_background)
+        art = findViewById(R.id.img_album_art)
+        appIcon = findViewById(R.id.img_top_right_icon)
+        contentLabel = findViewById(R.id.img_content_label)
+        title = findViewById(R.id.title_text_a)
+        artist = findViewById(R.id.content_text_a)
+        elapsed = findViewById(R.id.tv_time)
+        duration = findViewById(R.id.tv_duration)
+        seek = findViewById(R.id.seekbar_progress)
+        left = findViewById(R.id.btn_left)
+        prev = findViewById(R.id.btn_prev)
+        playPause = findViewById(R.id.btn_play_pause)
+        next = findViewById(R.id.btn_next)
+        right = findViewById(R.id.btn_right)
+        leftAnim = findViewById(R.id.btn_left_anim)
+        prevAnim = findViewById(R.id.btn_prev_anim)
+        playAnim = findViewById(R.id.btn_play_pause_anim)
+        nextAnim = findViewById(R.id.btn_next_anim)
+        recommendationStrip = findViewById(R.id.layout_recommend)
+        recommendationRow = findViewById(R.id.recommend_row)
+        cardContent = findViewById(R.id.seedling_media_card_content)
+        foregroundOverlay = findViewById(R.id.seedling_foreground_overlay)
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, 26.6f * resources.displayMetrics.density)
+            }
+        }
+
+        art.background = roundedDrawable(10f, Color.TRANSPARENT)
+        art.clipToOutline = true
+        appIcon.background = roundedDrawable(6f, Color.TRANSPARENT)
+        appIcon.clipToOutline = true
+        seek.onSeek = seekCallback@ { millis ->
+            val a = boundAlert ?: return@seekCallback
+            val total = a.media?.durationMs ?: 0L
+            val fraction = if (total > 0L) (millis.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+            boundHandlers?.onMedia?.invoke(a.id, MediaAction.SEEK, fraction)
+        }
+    }
+
+    fun bind(
+        alert: LiveAlert,
+        positionMs: Long,
+        blurActive: Boolean,
+        handlers: CardHandlers,
+        expanded: Boolean
+    ) {
+        boundAlert = alert
+        boundHandlers = handlers
+        if (isExpandedState == null) {
+            isExpandedState = false
+            scaleX = 0.4f
+            scaleY = 0.4f
+            cardContent.alpha = 0f
+            foregroundOverlay.alpha = 1f
+            setContentBlur(12f)
+        }
+        if (isExpandedState != expanded) {
+            if (expanded) animateSeedlingAppear() else animateSeedlingCollapse()
+            isExpandedState = expanded
+        }
+        val media = alert.media ?: return
+        currentBlurActive = blurActive
+        if (lastArtwork !== alert.art) {
+            lastArtwork = alert.art
+            bgLight.triggerArtworkPulse()
+            animateArtworkColor(colorFromArtwork(alert.art))
+        }
+        updateSurfaceTint()
+
+        if (alert.art != null) art.setImageBitmap(alert.art) else art.setImageResource(R.drawable.seedling_artwork_dark)
+        appIcon.setImageBitmap(alert.appIcon)
+        appIcon.visibility = if (alert.appIcon != null) View.VISIBLE else View.INVISIBLE
+        contentLabel.setImageBitmap(media.contentLabelBitmap)
+        contentLabel.visibility = if (media.contentLabelBitmap != null) View.VISIBLE else View.GONE
+        title.text = alert.title
+        artist.text = alert.subtitle.ifBlank { alert.appLabel }
+        title.isSelected = true
+        artist.isSelected = true
+        elapsed.text = formatClock(positionMs / 1000L)
+        duration.text = if (media.durationMs > 0L) formatClock(media.durationMs / 1000L) else "--:--"
+        seek.setTrackPosition(positionMs, media.durationMs, media.seekEnabled)
+        seek.alpha = if (media.seekEnabled) 1f else 0.88f
+        bindRecommendations(media.recommendationImages)
+
+        // `CardBackgroundView` used ViewRootManager blur(radius = 100 or 540 * alpha).
+        // The actual blur is provided by the app-owned stack window's FLAG_BLUR_BEHIND.
+        // This parameter only controls the card's opaque fallback tint if Android blur is unavailable.
+        alpha = 1f
+        setLayerType(if (Build.VERSION.SDK_INT >= 33) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_HARDWARE, null)
+
+        val custom = media.customActions.firstOrNull()
+        val secondaryCustom = media.customActions.getOrNull(1)
+        val rating = media.rating
+        when {
+            custom != null -> {
+                left.visibility = View.VISIBLE
+                left.isEnabled = true
+                left.alpha = 1f
+                left.clearColorFilter()
+                left.setImageBitmap(custom.icon)
+                left.contentDescription = custom.name
+                left.setOnClickListener { handlers.onMediaCustom(alert.id, custom.id) }
+            }
+            rating != null -> {
+                left.visibility = View.VISIBLE
+                left.isEnabled = true
+                left.alpha = 1f
+                left.setImageResource(R.drawable.ic_seedling_like)
+                left.setColorFilter(if (rating.liked) Color.rgb(255, 90, 118) else Color.WHITE)
+                left.contentDescription = if (rating.liked) "Unlike" else "Like"
+                left.setOnClickListener { handlers.onMedia(alert.id, MediaAction.TOGGLE_LIKE, 0f) }
+            }
+            else -> {
+                // The OEM card reserves this leading action slot. Keep its heart glyph visible
+                // even when this player does not expose a rating/custom action; disable interaction.
+                left.visibility = View.VISIBLE
+                left.isEnabled = false
+                left.alpha = 0.78f
+                left.setImageResource(R.drawable.ic_seedling_like)
+                left.setColorFilter(Color.WHITE)
+                left.contentDescription = "Favourite unavailable for this player"
+                left.setOnClickListener(null)
+            }
+        }
+
+        prev.isEnabled = media.canPrev
+        prev.alpha = if (media.canPrev) 1f else 0.42f
+        prev.setImageResource(if (media.canPrev) R.drawable.seedling_previous_dark else R.drawable.seedling_previous_dark_disable)
+        prev.setOnClickListener {
+            playAnimation(prevAnim, R.raw.seedling_previous_anim)
+            handlers.onMedia(alert.id, MediaAction.PREVIOUS, 0f)
+        }
+
+        playPause.setImageResource(if (media.isPlaying) R.drawable.seedling_pause_dark else R.drawable.seedling_play_dark)
+        playPause.setOnClickListener {
+            playAnimation(playAnim, if (media.isPlaying) R.raw.seedling_play_transition_dark else R.raw.seedling_pause_transition_dark)
+            handlers.onMedia(alert.id, MediaAction.PLAY_PAUSE, 0f)
+        }
+
+        next.isEnabled = media.canNext
+        next.alpha = if (media.canNext) 1f else 0.42f
+        next.setImageResource(if (media.canNext) R.drawable.seedling_next_dark else R.drawable.seedling_next_dark_disable)
+        next.setOnClickListener {
+            playAnimation(nextAnim, R.raw.seedling_next_anim)
+            handlers.onMedia(alert.id, MediaAction.NEXT, 0f)
+        }
+
+        when {
+            secondaryCustom != null -> {
+                right.visibility = if (secondaryCustom.icon != null) View.VISIBLE else View.INVISIBLE
+                right.clearColorFilter()
+                right.setImageBitmap(secondaryCustom.icon)
+                right.contentDescription = secondaryCustom.name
+                right.setOnClickListener { handlers.onMediaCustom(alert.id, secondaryCustom.id) }
+            }
+            handlers.outputAvailable -> {
+                right.visibility = View.VISIBLE
+                right.setImageResource(R.drawable.seedling_spotify_devices)
+                right.setColorFilter(Color.WHITE)
+                right.contentDescription = "Audio output"
+                right.setOnClickListener { handlers.onOutput(alert) }
+            }
+            else -> {
+                right.visibility = View.INVISIBLE
+                right.setOnClickListener(null)
+            }
+        }
+    }
+
+    /**
+     * Source-derived port of the normal OEM card fragment (H.java):
+     * scale 0.4 -> 1.03 over 300ms, content alpha 0 -> 1 and blur 12dp -> 0
+     * over 300ms, foreground alpha 1 -> 0 over 200ms after a 100ms delay.
+     * OEM cardStartLocation/window coordination is adapted to this app-owned overlay host.
+     */
+    private fun animateSeedlingAppear() {
+        morphAnimator?.cancel()
+        // Wait for the AndroidView to be measured so the cutout-to-card translation is
+        // calculated from real screen geometry, as the OEM H fragment does.
+        post {
+            if (isExpandedState != true || width <= 0 || height <= 0) return@post
+            val origin = boundHandlers
+            val location = IntArray(2)
+            getLocationOnScreen(location)
+            // getLocationOnScreen includes the current view translation. Remove it to
+            // recover the stable layout-space centre before calculating the target delta;
+            // this keeps repeated collapse/reopen cycles from losing their morph origin.
+            val layoutCenterX = location[0] + width / 2f - translationX
+            val layoutCenterY = location[1] + height / 2f - translationY
+            val startX = if (origin?.capsuleCenterXOnScreen?.isFinite() == true) {
+                origin.capsuleCenterXOnScreen - layoutCenterX
+            } else 0f
+            val startY = if (origin?.capsuleCenterYOnScreen?.isFinite() == true) {
+                origin.capsuleCenterYOnScreen - layoutCenterY
+            } else 0f
+
+            translationX = startX
+            translationY = startY
+            val scaleCurve = PathInterpolator(0.3f, 0f, 0.1f, 1f) // original g.c
+            val fadeCurve = PathInterpolator(0.33f, 0f, 0.67f, 1f) // original g.b
+            val scaleXAnim = ObjectAnimator.ofFloat(this, View.SCALE_X, scaleX, 1.03f).apply {
+                duration = 300L
+                interpolator = scaleCurve
+            }
+            val scaleYAnim = ObjectAnimator.ofFloat(this, View.SCALE_Y, scaleY, 1.03f).apply {
+                duration = 300L
+                interpolator = scaleCurve
+            }
+            val translateX = ObjectAnimator.ofFloat(this, View.TRANSLATION_X, translationX, 0f).apply {
+                duration = 300L
+                interpolator = PathInterpolator(0.6f, 0f, 0.1f, 1f) // original g.e
+            }
+            val translateY = ObjectAnimator.ofFloat(this, View.TRANSLATION_Y, translationY, 0f).apply {
+                duration = 300L
+                interpolator = PathInterpolator(0.6f, 0f, 0.1f, 1f) // original g.e
+            }
+            val contentFade = ObjectAnimator.ofFloat(cardContent, View.ALPHA, cardContent.alpha, 1f).apply {
+                duration = 300L
+                interpolator = fadeCurve
+            }
+            val foregroundFade = ObjectAnimator.ofFloat(foregroundOverlay, View.ALPHA, foregroundOverlay.alpha, 0f).apply {
+                duration = 200L
+                startDelay = 100L
+                interpolator = fadeCurve
+            }
+            val blur = ValueAnimator.ofFloat(12f, 0f).apply {
+                duration = 300L
+                interpolator = fadeCurve
+                addUpdateListener { setContentBlur(it.animatedValue as Float) }
+            }
+            morphAnimator = AnimatorSet().apply {
+                playTogether(scaleXAnim, scaleYAnim, translateX, translateY, contentFade, foregroundFade, blur)
+                start()
+            }
+        }
+    }
+
+    /**
+     * Source-derived port of the normal OEM card-collapse fragment (I.java):
+     * current scale -> 0.4 over 400ms; content alpha -> 0 over 150ms;
+     * blur -> 12dp over 400ms; black foreground -> 1 over 150ms.
+     * The actual capsule geometry target is supplied by the app-owned overlay boundary.
+     */
+    private fun animateSeedlingCollapse() {
+        morphAnimator?.cancel()
+        post {
+            if (width <= 0 || height <= 0) return@post
+            val origin = boundHandlers
+            val location = IntArray(2)
+            getLocationOnScreen(location)
+            val layoutCenterX = location[0] + width / 2f - translationX
+            val layoutCenterY = location[1] + height / 2f - translationY
+            val endX = if (origin?.capsuleCenterXOnScreen?.isFinite() == true) {
+                origin.capsuleCenterXOnScreen - layoutCenterX
+            } else 0f
+            val endY = if (origin?.capsuleCenterYOnScreen?.isFinite() == true) {
+                origin.capsuleCenterYOnScreen - layoutCenterY
+            } else 0f
+
+            val curve = PathInterpolator(0.33f, 0f, 0.67f, 1f) // original g.b
+            val translationCurve = PathInterpolator(0.6f, 0f, 0.1f, 1f) // original g.e
+            val scaleXAnim = ObjectAnimator.ofFloat(this, View.SCALE_X, scaleX, 0.4f).apply {
+                duration = 400L
+                interpolator = curve
+            }
+            val scaleYAnim = ObjectAnimator.ofFloat(this, View.SCALE_Y, scaleY, 0.4f).apply {
+                duration = 400L
+                interpolator = curve
+            }
+            val translateX = ObjectAnimator.ofFloat(this, View.TRANSLATION_X, translationX, endX).apply {
+                duration = 400L
+                interpolator = translationCurve
+            }
+            val translateY = ObjectAnimator.ofFloat(this, View.TRANSLATION_Y, translationY, endY).apply {
+                duration = 400L
+                interpolator = translationCurve
+            }
+            val contentFade = ObjectAnimator.ofFloat(cardContent, View.ALPHA, cardContent.alpha, 0f).apply {
+                duration = 150L
+            }
+            val foregroundFade = ObjectAnimator.ofFloat(foregroundOverlay, View.ALPHA, foregroundOverlay.alpha, 1f).apply {
+                duration = 150L
+            }
+            val blur = ValueAnimator.ofFloat(0f, 12f).apply {
+                duration = 400L
+                addUpdateListener { setContentBlur(it.animatedValue as Float) }
+            }
+            morphAnimator = AnimatorSet().apply {
+                playTogether(scaleXAnim, scaleYAnim, translateX, translateY, contentFade, foregroundFade, blur)
+                start()
+            }
+        }
+    }
+
+    private fun setContentBlur(radiusDp: Float) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            val radius = radiusDp * resources.displayMetrics.density
+            cardContent.setRenderEffect(
+                if (radiusDp <= 0.01f) null
+                else RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
+            )
+        }
+    }
+
+    private fun playAnimation(view: LottieAnimationView, rawRes: Int) {
+        runCatching {
+            view.cancelAnimation()
+            view.removeAllAnimatorListeners()
+            view.setAnimation(rawRes)
+            view.repeatCount = 0
+            view.progress = 0f
+            view.visibility = View.VISIBLE
+            view.addAnimatorListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    view.visibility = View.GONE
+                }
+                override fun onAnimationCancel(animation: Animator) {
+                    view.visibility = View.GONE
+                }
+            })
+            view.playAnimation()
+        }.onFailure { view.visibility = View.GONE }
+    }
+
+    private fun updateSurfaceTint() {
+        // Match the existing app material's 0.80 blur / 0.94 no-blur opacity values.
+        // The original plugin's background blur layer itself is transparent and receives alpha
+        // from CardView.setAlpha(); this app's window blur is behind the app-owned stack window.
+        val surfaceAlpha = if (currentBlurActive) 204 else 240
+        val baseSurface = Color.argb(surfaceAlpha, 9, 10, 13)
+        val albumWash = Color.argb(26, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+        val surface = ColorUtils.compositeColors(albumWash, baseSurface)
+        background = roundedDrawable(26f, surface, Color.argb(0x33, 0x95, 0x95, 0x95), resources.displayMetrics.density)
+    }
+
+    private fun bindRecommendations(images: List<Bitmap>) {
+        recommendationRow.removeAllViews()
+        if (images.isEmpty()) {
+            recommendationStrip.visibility = View.GONE
+            return
+        }
+        val itemSize = (65f * resources.displayMetrics.density).toInt()
+        val gap = (4f * resources.displayMetrics.density).toInt()
+        images.take(6).forEachIndexed { index, bitmap ->
+            val image = ImageView(context).apply {
+                setImageBitmap(bitmap)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = roundedDrawable(8f, Color.TRANSPARENT)
+                clipToOutline = true
+                contentDescription = "Recommended media ${index + 1}"
+            }
+            val params = LinearLayout.LayoutParams(itemSize, itemSize)
+            if (index > 0) params.marginStart = gap
+            recommendationRow.addView(image, params)
+        }
+        recommendationStrip.visibility = View.VISIBLE
+    }
+
+    private fun animateArtworkColor(target: Int) {
+        colorAnimator?.cancel()
+        val start = accentColor
+        if (start == target) return
+        colorAnimator = ValueAnimator.ofArgb(start, target).apply {
+            duration = 420L
+            addUpdateListener { animator ->
+                accentColor = animator.animatedValue as Int
+                bgLight.setArtworkColor(accentColor)
+                seek.setArtworkColor(accentColor)
+                updateSurfaceTint()
+            }
+            start()
+        }
+    }
+
+    private fun colorFromArtwork(bitmap: Bitmap?): Int {
+        if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
+            return Color.WHITE
+        }
+        return runCatching {
+            // ArtWorkOption: downscale only when either edge exceeds 36px, then use the
+            // dominant Palette swatch, enforce S>=0.60 and V=0.80. The caller applies
+            // the source 0x1A tint alpha separately; shaders receive the RGB accent.
+            val scale = if (bitmap.width > 36 || bitmap.height > 36) {
+                min(36f / bitmap.width, 36f / bitmap.height)
+            } else 1f
+            val sampleWidth = max(1, (bitmap.width * scale).toInt())
+            val sampleHeight = max(1, (bitmap.height * scale).toInt())
+            val sample = if (sampleWidth != bitmap.width || sampleHeight != bitmap.height) {
+                Bitmap.createScaledBitmap(bitmap, sampleWidth, sampleHeight, true)
+            } else bitmap
+            val dominant = Palette.from(sample).generate().dominantSwatch?.rgb ?: Color.WHITE
+            if (sample !== bitmap) sample.recycle()
+            val hsv = FloatArray(3)
+            Color.colorToHSV(dominant, hsv)
+            hsv[1] = max(hsv[1], 0.6f)
+            hsv[2] = 0.8f
+            Color.HSVToColor(hsv)
+        }.getOrDefault(Color.WHITE)
+    }
+
+    override fun onDetachedFromWindow() {
+        colorAnimator?.cancel()
+        colorAnimator = null
+        morphAnimator?.cancel()
+        morphAnimator = null
+        super.onDetachedFromWindow()
+    }
+
+    private fun roundedDrawable(radiusDp: Float, color: Int): GradientDrawable =
+        roundedDrawable(radiusDp, color, Color.TRANSPARENT, resources.displayMetrics.density)
+
+    private fun roundedDrawable(radiusDp: Float, color: Int, strokeColor: Int, density: Float): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(color)
+            cornerRadius = radiusDp * density
+            if (strokeColor != Color.TRANSPARENT) setStroke((density).toInt().coerceAtLeast(1), strokeColor)
+        }
+
+    private fun formatClock(seconds: Long): String {
+        val safe = seconds.coerceAtLeast(0L)
+        val minutes = safe / 60L
+        val remainder = safe % 60L
+        return if (minutes >= 60L) String.format("%d:%02d:%02d", minutes / 60L, minutes % 60L, remainder)
+        else String.format("%d:%02d", minutes, remainder)
+    }
+}

@@ -5,8 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -56,10 +55,8 @@ fun LiveAlertStack(
 ) {
     AnimatedVisibility(
         visible = visible && alerts.isNotEmpty(),
-        enter = fadeIn(CapsuleSpec.effects()) +
-            scaleIn(CapsuleSpec.spatial(), initialScale = 0.82f, transformOrigin = TransformOrigin(0.5f, 0f)),
-        exit = fadeOut(CapsuleSpec.effectsFast()) +
-            scaleOut(CapsuleSpec.spatialFast(), targetScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f))
+        enter = fadeIn(tween(300)),
+        exit = fadeOut(tween(400))
     ) {
         val shown = alerts.take(CapsuleSpec.MaxStackCards)
         LazyColumn(
@@ -82,7 +79,7 @@ fun LiveAlertStack(
                         fadeOutSpec = CapsuleSpec.effectsFast()
                     )
                 ) {
-                    AlertCard(alert, blurActive, handlers)
+                    AlertCard(alert, blurActive, handlers, expanded = visible)
                 }
             }
         }
