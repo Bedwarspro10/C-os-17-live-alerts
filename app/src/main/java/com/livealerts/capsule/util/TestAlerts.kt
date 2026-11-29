@@ -37,7 +37,7 @@ object TestAlerts {
             id = "test:music", kind = AlertKind.MEDIA, packageName = SupportedApps.SPOTIFY, appLabel = "Spotify",
             title = "Luminpearl", subtitle = "KORN-Z",
             appIcon = AppInfo.icon(SupportedApps.SPOTIFY), art = art(),
-            media = MediaInfo(true, 134_000, 337_000, 1f, SystemClock.elapsedRealtime()),
+            media = MediaInfo(true, 134_000, 337_000, 1f, SystemClock.elapsedRealtime(), seekEnabled = true, rating = com.livealerts.capsule.model.MediaRating(false)),
             isTest = true
         )
     )
