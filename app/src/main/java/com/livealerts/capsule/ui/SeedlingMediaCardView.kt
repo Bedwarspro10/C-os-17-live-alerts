@@ -65,9 +65,15 @@ class SeedlingMediaCardView @JvmOverloads constructor(
     private var morphAnimator: AnimatorSet? = null
     private var isExpandedState: Boolean? = null
     private var lastArtwork: Bitmap? = null
+    private var artworkBoundOnce: Boolean = false
+    private var lastBoundAppIcon: Bitmap? = null
+    private var appIconBoundOnce: Boolean = false
     private var accentColor: Int = Color.WHITE
     private var colorAnimator: ValueAnimator? = null
     private var currentBlurActive: Boolean = false
+    private var lastSurfaceBlurActive: Boolean? = null
+    private var lastSurfaceAccentColor: Int? = null
+    private var recommendationsAreEmpty: Boolean = true
     private var lastBoundPlaying: Boolean? = null
     private var pendingPlayingTarget: Boolean? = null
     private var boundAlert: LiveAlert? = null
@@ -169,21 +175,24 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         }
         val media = alert.media ?: return
         currentBlurActive = blurActive
-        if (lastArtwork !== alert.art) {
+        val artworkChanged = !artworkBoundOnce || lastArtwork !== alert.art
+        if (artworkChanged) {
             lastArtwork = alert.art
+            artworkBoundOnce = true
             bgLight.triggerArtworkPulse()
             animateArtworkColor(colorFromArtwork(alert.art))
+            if (alert.art != null) art.setImageBitmap(alert.art)
+            else art.setImageResource(R.drawable.seedling_artwork_dark)
         }
         bgLight.setArtworkColor(accentColor)
         seek.setArtworkColor(accentColor)
         updateSurfaceTint()
 
-        if (alert.art != null) art.setImageBitmap(alert.art) else art.setImageResource(R.drawable.seedling_artwork_dark)
-        if (alert.appIcon != null) {
-            appIcon.setImageBitmap(alert.appIcon)
-        } else {
-            // OEM appIconDark.svg is the original neutral fallback; real sessions supply their app icon.
-            appIcon.setImageResource(R.drawable.seedling_app_icon_dark)
+        if (!appIconBoundOnce || lastBoundAppIcon !== alert.appIcon) {
+            lastBoundAppIcon = alert.appIcon
+            appIconBoundOnce = true
+            if (alert.appIcon != null) appIcon.setImageBitmap(alert.appIcon)
+            else appIcon.setImageResource(R.drawable.seedling_app_icon_dark)
         }
         appIcon.visibility = View.VISIBLE
         // Public MediaSession metadata does not expose the OEM-only content-label bitmap.
@@ -462,6 +471,9 @@ class SeedlingMediaCardView @JvmOverloads constructor(
     }
 
     private fun updateSurfaceTint() {
+        if (lastSurfaceBlurActive == currentBlurActive && lastSurfaceAccentColor == accentColor) return
+        lastSurfaceBlurActive = currentBlurActive
+        lastSurfaceAccentColor = accentColor
         // Match the existing app material's 0.80 blur / 0.94 no-blur opacity values.
         // The original plugin's background blur layer itself is transparent and receives alpha
         // from CardView.setAlpha(); this app's window blur is behind the app-owned stack window.
@@ -473,13 +485,17 @@ class SeedlingMediaCardView @JvmOverloads constructor(
     }
 
     private fun bindRecommendations(images: List<Bitmap>) {
-        recommendationRow.removeAllViews()
         if (images.isEmpty()) {
+            if (recommendationsAreEmpty) return
+            recommendationsAreEmpty = true
+            recommendationRow.removeAllViews()
             recommendationStrip.visibility = View.GONE
             return
         }
         val itemSize = (65f * resources.displayMetrics.density).toInt()
         val gap = (4f * resources.displayMetrics.density).toInt()
+        recommendationsAreEmpty = false
+        recommendationRow.removeAllViews()
         images.take(6).forEachIndexed { index, bitmap ->
             val image = ImageView(context).apply {
                 setImageBitmap(bitmap)
