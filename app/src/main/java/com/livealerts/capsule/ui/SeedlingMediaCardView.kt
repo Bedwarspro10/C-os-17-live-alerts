@@ -68,6 +68,8 @@ class SeedlingMediaCardView @JvmOverloads constructor(
     private var accentColor: Int = Color.WHITE
     private var colorAnimator: ValueAnimator? = null
     private var currentBlurActive: Boolean = false
+    private var lastBoundPlaying: Boolean? = null
+    private var pendingPlayingTarget: Boolean? = null
     private var boundAlert: LiveAlert? = null
     private var boundHandlers: CardHandlers? = null
 
@@ -116,6 +118,34 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * The OEM layout has a match-parent MediaBackGroundView in a wrap-content card root.
+     * In an app-owned FrameLayout, a match-parent child can otherwise claim the parent's
+     * entire AT_MOST height. Measure the content first, then size the shader/foreground hosts
+     * to that measured content rectangle, matching the SystemUI drawable bounds.
+     */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (childCount == 0) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+        val backgroundVisibility = bgLight.visibility
+        val foregroundVisibility = foregroundOverlay.visibility
+        bgLight.visibility = View.GONE
+        foregroundOverlay.visibility = View.GONE
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        bgLight.visibility = backgroundVisibility
+        foregroundOverlay.visibility = foregroundVisibility
+
+        val exactWidth = View.MeasureSpec.makeMeasureSpec(measuredWidth, View.MeasureSpec.EXACTLY)
+        val exactHeight = View.MeasureSpec.makeMeasureSpec(measuredHeight, View.MeasureSpec.EXACTLY)
+        // The content was measured by super.onMeasure(). Re-measure only the two overlay
+        // children after restoring visibility; otherwise a GONE foreground remains 0x0.
+        bgLight.measure(exactWidth, exactHeight)
+        foregroundOverlay.measure(exactWidth, exactHeight)
+        setMeasuredDimension(measuredWidth, measuredHeight)
+    }
+
     fun bind(
         alert: LiveAlert,
         positionMs: Long,
@@ -144,13 +174,22 @@ class SeedlingMediaCardView @JvmOverloads constructor(
             bgLight.triggerArtworkPulse()
             animateArtworkColor(colorFromArtwork(alert.art))
         }
+        bgLight.setArtworkColor(accentColor)
+        seek.setArtworkColor(accentColor)
         updateSurfaceTint()
 
         if (alert.art != null) art.setImageBitmap(alert.art) else art.setImageResource(R.drawable.seedling_artwork_dark)
-        appIcon.setImageBitmap(alert.appIcon)
-        appIcon.visibility = if (alert.appIcon != null) View.VISIBLE else View.INVISIBLE
-        contentLabel.setImageBitmap(media.contentLabelBitmap)
-        contentLabel.visibility = if (media.contentLabelBitmap != null) View.VISIBLE else View.GONE
+        if (alert.appIcon != null) {
+            appIcon.setImageBitmap(alert.appIcon)
+        } else {
+            // OEM appIconDark.svg is the original neutral fallback; real sessions supply their app icon.
+            appIcon.setImageResource(R.drawable.seedling_app_icon_dark)
+        }
+        appIcon.visibility = View.VISIBLE
+        // Public MediaSession metadata does not expose the OEM-only content-label bitmap.
+        // Keep the OEM slot collapsed rather than substituting a fabricated icon.
+        contentLabel.setImageDrawable(null)
+        contentLabel.visibility = View.GONE
         title.text = alert.title
         artist.text = alert.subtitle.ifBlank { alert.appLabel }
         title.isSelected = true
@@ -158,14 +197,27 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         elapsed.text = formatClock(positionMs / 1000L)
         duration.text = if (media.durationMs > 0L) formatClock(media.durationMs / 1000L) else "--:--"
         seek.setTrackPosition(positionMs, media.durationMs, media.seekEnabled)
+        seek.setPlaybackState(media.isPlaying)
+        seek.setArtworkColor(accentColor)
+        if (lastBoundPlaying == null) {
+            lastBoundPlaying = media.isPlaying
+        } else if (lastBoundPlaying != media.isPlaying) {
+            // MediaLiveAlertController plays the matching OEM transition when PlaybackState flips.
+            if (pendingPlayingTarget != media.isPlaying) {
+                playAnimation(playAnim, if (media.isPlaying) R.raw.seedling_pause_transition_dark else R.raw.seedling_play_transition_dark)
+            }
+            lastBoundPlaying = media.isPlaying
+            pendingPlayingTarget = null
+        }
         seek.alpha = if (media.seekEnabled) 1f else 0.88f
-        bindRecommendations(media.recommendationImages)
+        // Recommendations are an optional host extension not exposed by this app's public model.
+        bindRecommendations(emptyList())
 
         // `CardBackgroundView` used ViewRootManager blur(radius = 100 or 540 * alpha).
         // The actual blur is provided by the app-owned stack window's FLAG_BLUR_BEHIND.
         // This parameter only controls the card's opaque fallback tint if Android blur is unavailable.
         alpha = 1f
-        setLayerType(if (Build.VERSION.SDK_INT >= 33) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_HARDWARE, null)
+        setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         val custom = media.customActions.firstOrNull()
         val secondaryCustom = media.customActions.getOrNull(1)
@@ -184,7 +236,7 @@ class SeedlingMediaCardView @JvmOverloads constructor(
                 left.visibility = View.VISIBLE
                 left.isEnabled = true
                 left.alpha = 1f
-                left.setImageResource(R.drawable.ic_seedling_like)
+                left.setImageResource(R.drawable.seedling_like_oem)
                 left.setColorFilter(if (rating.liked) Color.rgb(255, 90, 118) else Color.WHITE)
                 left.contentDescription = if (rating.liked) "Unlike" else "Like"
                 left.setOnClickListener { handlers.onMedia(alert.id, MediaAction.TOGGLE_LIKE, 0f) }
@@ -195,7 +247,7 @@ class SeedlingMediaCardView @JvmOverloads constructor(
                 left.visibility = View.VISIBLE
                 left.isEnabled = false
                 left.alpha = 0.78f
-                left.setImageResource(R.drawable.ic_seedling_like)
+                left.setImageResource(R.drawable.seedling_like_oem)
                 left.setColorFilter(Color.WHITE)
                 left.contentDescription = "Favourite unavailable for this player"
                 left.setOnClickListener(null)
@@ -212,6 +264,7 @@ class SeedlingMediaCardView @JvmOverloads constructor(
 
         playPause.setImageResource(if (media.isPlaying) R.drawable.seedling_pause_dark else R.drawable.seedling_play_dark)
         playPause.setOnClickListener {
+            pendingPlayingTarget = !media.isPlaying
             playAnimation(playAnim, if (media.isPlaying) R.raw.seedling_play_transition_dark else R.raw.seedling_pause_transition_dark)
             handlers.onMedia(alert.id, MediaAction.PLAY_PAUSE, 0f)
         }
@@ -240,7 +293,14 @@ class SeedlingMediaCardView @JvmOverloads constructor(
                 right.setOnClickListener { handlers.onOutput(alert) }
             }
             else -> {
-                right.visibility = View.INVISIBLE
+                // Keep the OEM output-device glyph in its fixed right-hand slot, as in the
+                // reference UI. Without a resolvable Android output panel it is display-only.
+                right.visibility = View.VISIBLE
+                right.isEnabled = false
+                right.alpha = 0.55f
+                right.setImageResource(R.drawable.seedling_spotify_devices)
+                right.setColorFilter(Color.WHITE)
+                right.contentDescription = "Audio output unavailable"
                 right.setOnClickListener(null)
             }
         }
@@ -409,7 +469,7 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         val baseSurface = Color.argb(surfaceAlpha, 9, 10, 13)
         val albumWash = Color.argb(26, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
         val surface = ColorUtils.compositeColors(albumWash, baseSurface)
-        background = roundedDrawable(26f, surface, Color.argb(0x33, 0x95, 0x95, 0x95), resources.displayMetrics.density)
+        background = roundedDrawable(26f, surface)
     }
 
     private fun bindRecommendations(images: List<Bitmap>) {
@@ -456,24 +516,9 @@ class SeedlingMediaCardView @JvmOverloads constructor(
             return Color.WHITE
         }
         return runCatching {
-            // ArtWorkOption: downscale only when either edge exceeds 36px, then use the
-            // dominant Palette swatch, enforce S>=0.60 and V=0.80. The caller applies
-            // the source 0x1A tint alpha separately; shaders receive the RGB accent.
-            val scale = if (bitmap.width > 36 || bitmap.height > 36) {
-                min(36f / bitmap.width, 36f / bitmap.height)
-            } else 1f
-            val sampleWidth = max(1, (bitmap.width * scale).toInt())
-            val sampleHeight = max(1, (bitmap.height * scale).toInt())
-            val sample = if (sampleWidth != bitmap.width || sampleHeight != bitmap.height) {
-                Bitmap.createScaledBitmap(bitmap, sampleWidth, sampleHeight, true)
-            } else bitmap
-            val dominant = Palette.from(sample).generate().dominantSwatch?.rgb ?: Color.WHITE
-            if (sample !== bitmap) sample.recycle()
-            val hsv = FloatArray(3)
-            Color.colorToHSV(dominant, hsv)
-            hsv[1] = max(hsv[1], 0.6f)
-            hsv[2] = 0.8f
-            Color.HSVToColor(hsv)
+            // OEM uses OplusPalette.generate().getSortedColorList().first(). OplusPalette
+            // is private; AndroidX Palette's highest-population swatch is the host adaptation.
+            Palette.from(bitmap).generate().swatches.maxByOrNull { it.population }?.rgb ?: Color.WHITE
         }.getOrDefault(Color.WHITE)
     }
 

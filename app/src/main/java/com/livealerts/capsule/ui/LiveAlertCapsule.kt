@@ -4,9 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
@@ -31,22 +28,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.paint
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.livealerts.capsule.R
+import com.livealerts.capsule.model.AlertKind
 import com.livealerts.capsule.model.LiveAlert
 import kotlin.math.abs
 
@@ -64,6 +66,7 @@ fun LiveAlertCapsule(
     primaryIndex: Int,
     expanded: Boolean,
     layout: CapsuleLayout,
+    glowEnabled: Boolean,
     onToggleExpand: () -> Unit,
     onCycle: (Int) -> Unit
 ) {
@@ -77,37 +80,23 @@ fun LiveAlertCapsule(
     val badgeSize = CapsuleSpec.CompactHeight
     val gap = 6.dp
 
-    val revealWidth = compactWidth.value.coerceAtLeast(1f)
-    val cutoutStage = (layout.cutoutWidth.value / revealWidth).coerceIn(0.001f, 1f)
-    val middleStage = (80f / revealWidth).coerceIn(cutoutStage, 1f)  // capsule_middle_state_width
-    val expandedStage = (96f / revealWidth).coerceIn(middleStage, 1f) // middle + 16dp expansion
-    val seedlingReveal = keyframes<Float> {
-        durationMillis = 950 // C0801j: 50 + 200 + 300 + 400ms sequential stages
-        cutoutStage at 50 using CubicBezierEasing(0.3f, 0f, 0.1f, 1f) // g.c
-        middleStage at 250 using CubicBezierEasing(0.3f, 0f, 0.83f, 0.88f) // g.h
-        expandedStage at 550 using CubicBezierEasing(0.17f, 0.12f, 0.67f, 1f) // g.i
-        1f at 950 using CubicBezierEasing(0.33f, 0f, 0.67f, 1f) // g.b
-    }
-
     AnimatedVisibility(
         visible = !expanded,
-        enter = fadeIn(tween(300, delayMillis = 250)) +
-            scaleIn(seedlingReveal, initialScale = 0.001f),
-        exit = fadeOut(tween(300)) + scaleOut(tween(350, easing = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)), targetScale = 0.001f)
+        enter = fadeIn(CapsuleSpec.effects()) + scaleIn(CapsuleSpec.spatial(), initialScale = 0.6f),
+        exit = fadeOut(CapsuleSpec.effectsFast()) + scaleOut(CapsuleSpec.spatialFast(), targetScale = 0.6f)
     ) {
         Row(verticalAlignment = Alignment.Top) {
             // Mirror spacer so the camera hole stays centred while the badge hangs off the right.
             if (secondary != null) Spacer(Modifier.width(badgeSize + gap))
 
-            Box(
+            ContourGlowBox(
+                shape = RoundedCornerShape(CapsuleSpec.CompactHeight / 2),
+                cornerRadius = CapsuleSpec.CompactHeight / 2,
+                active = alert.isLive,
+                glowEnabled = glowEnabled,
+                surface = CapsuleSpec.Surface, // pure black: it must merge with the camera hole
                 modifier = Modifier
                     .width(width)
-                    .height(CapsuleSpec.CompactHeight)
-                    .clip(RoundedCornerShape(20.dp))
-                    // Direct OEM capsule drawables, adapted only by supplying their exact
-                    // extracted color/dimension references in app resources.
-                    .paint(painterResource(R.drawable.capsule_view_bg_ic), sizeToIntrinsics = false)
-                    .paint(painterResource(R.drawable.capsule_view_fg_ic), sizeToIntrinsics = false)
                     .pointerInput(Unit) { detectTapGestures(onTap = { onToggleExpand() }) }
                     .pointerInput(alerts.size, swipePx) {
                         var dx = 0f
@@ -117,7 +106,7 @@ fun LiveAlertCapsule(
                             onDragEnd = {
                                 when {
                                     abs(dx) > abs(dy) && abs(dx) > swipePx -> onCycle(if (dx < 0) 1 else -1)
-                                    abs(dy) > abs(dx) && dy > swipePx -> onToggleExpand()
+                                    abs(dy) > abs(dx) && dy > swipePx -> onToggleExpand() // pull down = open stack
                                 }
                             },
                             onDragCancel = {}
@@ -126,6 +115,7 @@ fun LiveAlertCapsule(
                         }
                     }
             ) {
+                // Cross-fade when the primary alert changes; same alert updating in place does not animate.
                 AnimatedContent(
                     targetState = alert,
                     contentKey = { it.id },
@@ -145,6 +135,7 @@ fun LiveAlertCapsule(
                     alert = secondary,
                     count = alerts.size,
                     size = badgeSize,
+                    glowEnabled = glowEnabled,
                     onClick = { onCycle(1) }
                 )
             }
@@ -178,39 +169,84 @@ private fun CompactContent(alert: LiveAlert, totalWidth: Dp, slot: Dp, cutoutWid
 
 @Composable
 private fun CompactLead(alert: LiveAlert) {
-    // The only capsule payload supported by this port is the active media session.
-    AppIconImage(alert, CapsuleSpec.CompactIcon, preferArt = true)
+    val s = CapsuleSpec.CompactIcon
+    when (alert.kind) {
+        AlertKind.TIMER, AlertKind.STOPWATCH -> WhiteLottie(R.raw.ic_volume_alarm_light, Modifier.size(s))
+        AlertKind.HOTSPOT -> WhiteLottie(R.raw.qs_hotspot_lottie_active_sep_dual_light, Modifier.size(s))
+        AlertKind.CHARGING -> Icon(Icons.Rounded.BatteryChargingFull, null, tint = Color(0xFF30D158), modifier = Modifier.size(s))
+        AlertKind.CALL -> Image(
+            painterResource(R.drawable.capsule_stat_highlight_call), null,
+            Modifier.size(width = s * 4 / 3, height = s)
+        )
+        AlertKind.SCREEN_RECORD -> PulsingDot(Color(0xFFFF3B30), animate = !alert.paused)
+        AlertKind.MEDIA -> AppIconImage(alert, s, preferArt = true)
+        else -> AppIconImage(alert, s)
+    }
 }
 
 @Composable
 private fun CompactTrail(alert: LiveAlert) {
-    // Original Seedling media voiceprint: animated while playing, static while paused.
-    if (alert.media?.isPlaying == true) {
-        WhiteLottie(R.raw.seedling_voiceprint_dark, Modifier.size(CapsuleSpec.CompactIcon + 4.dp))
-    } else {
-        Image(
-            painterResource(R.drawable.seedling_pause_static_voiceprint_dark),
-            null,
-            Modifier.size(CapsuleSpec.CompactIcon)
-        )
+    when {
+        alert.kind == AlertKind.MEDIA -> {
+            val playing = alert.media?.isPlaying == true
+            // Seedling plugin assets: voiceprint Lottie while playing, static pause voiceprint when paused.
+            if (playing) WhiteLottie(R.raw.seedling_voiceprint_dark, Modifier.size(CapsuleSpec.CompactIcon + 4.dp))
+            else Image(painterResource(R.drawable.seedling_pause_static_voiceprint_dark), null, Modifier.size(CapsuleSpec.CompactIcon))
+        }
+        else -> {
+            val text = rememberAlertText(alert)
+            Text(
+                text = text.ifBlank { alert.title },
+                color = Color.White,
+                fontSize = CapsuleSpec.TextSize,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = CapsuleSpec.CompactTextPadH)
+            )
+        }
     }
+}
+
+@Composable
+private fun PulsingDot(color: Color, animate: Boolean) {
+    val alpha = if (animate) {
+        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "dot")
+        val a by t.animateFloat(
+            0.35f, 1f,
+            androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(800),
+                androidx.compose.animation.core.RepeatMode.Reverse
+            ), label = "dotA"
+        )
+        a
+    } else 0.5f
+    Box(Modifier.size(10.dp).clip(CircleShape).background(color.copy(alpha = alpha)))
 }
 
 // ============================================================================ secondary badge pill
 
 @Composable
-private fun SecondaryBadge(alert: LiveAlert, count: Int, size: Dp, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(size)
-            .clip(RoundedCornerShape(20.dp))
-            .paint(painterResource(R.drawable.capsule_view_bg_ic), sizeToIntrinsics = false)
-            .paint(painterResource(R.drawable.capsule_view_fg_ic), sizeToIntrinsics = false)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(Modifier.size(size - 3.dp), contentAlignment = Alignment.Center) {
-            AppIconImage(alert, CapsuleSpec.CompactIcon, preferArt = true)
+private fun SecondaryBadge(alert: LiveAlert, count: Int, size: Dp, glowEnabled: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(size)) {
+        ContourGlowBox(
+            shape = CircleShape,
+            cornerRadius = size / 2,
+            active = alert.isLive,
+            glowEnabled = glowEnabled,
+            surface = CapsuleSpec.Surface,
+            modifier = Modifier.size(size).clickable(onClick = onClick),
+            stroke = 1.5.dp
+        ) {
+            Box(Modifier.size(size - 3.dp), contentAlignment = Alignment.Center) {
+                when (alert.kind) {
+                    AlertKind.TIMER, AlertKind.STOPWATCH -> WhiteLottie(R.raw.ic_volume_alarm_light, Modifier.size(CapsuleSpec.CompactIcon))
+                    AlertKind.CALL -> Image(painterResource(R.drawable.capsule_stat_highlight_call), null, Modifier.size(width = 20.dp, height = 15.dp))
+                    AlertKind.SCREEN_RECORD -> PulsingDot(Color(0xFFFF3B30), animate = !alert.paused)
+                    AlertKind.CHARGING -> Icon(Icons.Rounded.BatteryChargingFull, null, tint = Color(0xFF30D158), modifier = Modifier.size(CapsuleSpec.CompactIcon))
+                    else -> AppIconImage(alert, CapsuleSpec.CompactIcon)
+                }
+            }
         }
         if (count > 2) {
             // oplus_capsule_top_right_badge_pill: 14dp pill with a count

@@ -3,9 +3,11 @@ package com.livealerts.capsule.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -55,8 +57,12 @@ fun LiveAlertStack(
 ) {
     AnimatedVisibility(
         visible = visible && alerts.isNotEmpty(),
-        enter = fadeIn(tween(300)),
-        exit = fadeOut(tween(400))
+        enter = fadeIn(CapsuleSpec.effects()) +
+            scaleIn(CapsuleSpec.spatial(), initialScale = 0.82f, transformOrigin = TransformOrigin(0.5f, 0f)),
+        // Keep the overlay alive for the Seedling card's source-derived 400ms collapse morph.
+        // The individual music card handles its own scale/translation back to the cutout.
+        exit = fadeOut(tween(durationMillis = 400)) +
+            scaleOut(tween(durationMillis = 400), targetScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f))
     ) {
         val shown = alerts.take(CapsuleSpec.MaxStackCards)
         LazyColumn(
