@@ -50,6 +50,11 @@ class LiveNotificationListener : NotificationListenerService() {
     private val pausedTimeouts = HashMap<String, Runnable>()
     private val capsuleTimeouts = HashMap<String, Runnable>()
 
+    // MediaController.getMetadata() unparcels a fresh Bitmap every call, so without this every playback
+    // state change looked like new artwork downstream (light pulse + colour animation + image reload).
+    private val artCache = HashMap<String, Bitmap>()
+    private val iconCache = HashMap<String, Bitmap>()
+
     private val keepAlive = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
         override fun onServiceDisconnected(name: ComponentName?) = Unit
@@ -101,6 +106,7 @@ class LiveNotificationListener : NotificationListenerService() {
         pausedTimeouts.values.forEach(handler::removeCallbacks); pausedTimeouts.clear()
         capsuleTimeouts.values.forEach(handler::removeCallbacks); capsuleTimeouts.clear()
         lastActiveAt.clear(); wasActive.clear()
+        artCache.clear(); iconCache.clear()
         AlertRepository.removeWhere { !it.id.startsWith("test:") }
         runCatching { unbindService(keepAlive) }
     }
@@ -170,9 +176,29 @@ class LiveNotificationListener : NotificationListenerService() {
         callbacks.remove(pkg)?.let { (c, cb) -> runCatching { c.unregisterCallback(cb) } }
         clearTimers(pkg)
         lastActiveAt.remove(pkg); wasActive.remove(pkg)
+        artCache.remove(pkg)
         AlertRepository.unregisterController(mediaId(pkg))
         AlertRepository.remove(mediaId(pkg))
     }
+
+    /** Returns the previously published Bitmap when [fresh] has identical content, so identity stays stable. */
+    private fun stableArt(pkg: String, fresh: Bitmap?): Bitmap? {
+        if (fresh == null) { artCache.remove(pkg); return null }
+        val cached = artCache[pkg]
+        if (cached != null) {
+            if (cached === fresh) return cached
+            val same = runCatching {
+                !cached.isRecycled && !fresh.isRecycled &&
+                    cached.width == fresh.width && cached.height == fresh.height && cached.sameAs(fresh)
+            }.getOrDefault(false)
+            if (same) return cached
+        }
+        artCache[pkg] = fresh
+        return fresh
+    }
+
+    private fun stableIcon(pkg: String): Bitmap? =
+        iconCache[pkg] ?: AppInfo.icon(pkg)?.also { iconCache[pkg] = it }
 
     private fun clearTimers(pkg: String) {
         pausedTimeouts.remove(pkg)?.let(handler::removeCallbacks)
@@ -235,9 +261,12 @@ class LiveNotificationListener : NotificationListenerService() {
         val artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: md.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: md.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE).orEmpty()
-        val art: Bitmap? = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val art: Bitmap? = stableArt(
+            pkg,
+            md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        )
 
         val actions = ps?.actions ?: 0L
         val duration = md.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
@@ -269,7 +298,7 @@ class LiveNotificationListener : NotificationListenerService() {
                 appLabel = AppInfo.label(pkg),
                 title = title,
                 subtitle = artist,
-                appIcon = AppInfo.icon(pkg),
+                appIcon = stableIcon(pkg),
                 art = art,
                 media = info,
                 contentIntent = c.sessionActivity,

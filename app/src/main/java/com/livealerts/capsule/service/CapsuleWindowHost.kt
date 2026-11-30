@@ -33,6 +33,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.util.function.Consumer
@@ -61,6 +63,9 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val cutout = MutableStateFlow(fallbackCutout())
     private val blurEnabled = MutableStateFlow(readBlurEnabled())
+
+    /** Like [AlertRepository.expanded], but drops back to false only after the card's 400 ms collapse morph. */
+    private val blurOpen = MutableStateFlow(false)
     private var capsuleView: ComposeView? = null
     private var stackView: ComposeView? = null
     private var blurListenerRegistered = false
@@ -134,8 +139,22 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
             blurListenerRegistered = true
         }
 
+        // Removing the backdrop blur the instant the stack closes made the background pop while the card was
+        // still shrinking into the capsule. Hold it for the length of the collapse; collectLatest restarts
+        // the wait if the stack is re-opened in the meantime.
         scope.launch {
-            combine(cutout, SettingsStore.state, AlertRepository.expanded, blurEnabled) { _, _, _, _ -> }
+            AlertRepository.expanded.collectLatest { open ->
+                if (open) {
+                    blurOpen.value = true
+                } else {
+                    delay(450L)
+                    blurOpen.value = false
+                }
+            }
+        }
+
+        scope.launch {
+            combine(cutout, SettingsStore.state, blurOpen, blurEnabled) { _, _, _, _ -> }
                 .collect { applyParams() }
         }
     }
@@ -187,7 +206,7 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
         stackParams.y = (c.bottom + 2f * d + s.offsetYDp * d).roundToInt()
 
         // Android 12+ blur-behind (window level). Only while the stack is open, on the stack window only.
-        if (s.blur && blurEnabled.value && AlertRepository.expanded.value) {
+        if (s.blur && blurEnabled.value && blurOpen.value) {
             stackParams.flags = stackParams.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
             stackParams.blurBehindRadius = (CapsuleSpec.BlurRadius.value * d).roundToInt()
         } else {
@@ -277,7 +296,8 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
             layout = layout,
             glowEnabled = settings.contourGlow,
             onToggleExpand = { AlertRepository.toggleExpanded() },
-            onCycle = { AlertRepository.cycle(it) }
+            onCycle = { AlertRepository.cycle(it) },
+            hasSeedlingCard = all.any { it.kind == AlertKind.MEDIA && it.media != null }
         )
     }
 
