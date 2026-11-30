@@ -28,6 +28,7 @@ class LiveAlertsOverlayService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var host: CapsuleWindowHost? = null
+    private val charging by lazy { ChargingMonitor(applicationContext) }
     private var lastMode: Mode? = null
 
     private enum class Mode { ACCESSIBILITY, APP_OVERLAY, NONE }
@@ -38,6 +39,7 @@ class LiveAlertsOverlayService : Service() {
         super.onCreate()
         SettingsStore.init(this)
         startAsForeground()
+        charging.start()
 
         scope.launch {
             combine(
@@ -60,6 +62,7 @@ class LiveAlertsOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        charging.stop()
         host?.detach(); host = null
         scope.cancel()
         super.onDestroy()

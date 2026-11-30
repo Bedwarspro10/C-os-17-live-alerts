@@ -23,6 +23,7 @@ import com.livealerts.capsule.model.LiveAlert
 import com.livealerts.capsule.model.MediaCustomAction
 import com.livealerts.capsule.model.MediaInfo
 import com.livealerts.capsule.model.MediaRating
+import com.livealerts.capsule.parser.NotificationRouter
 import com.livealerts.capsule.util.AppInfo
 import com.livealerts.capsule.util.OverlayStarter
 import kotlinx.coroutines.CoroutineScope
@@ -100,7 +101,7 @@ class LiveNotificationListener : NotificationListenerService() {
         pausedTimeouts.values.forEach(handler::removeCallbacks); pausedTimeouts.clear()
         capsuleTimeouts.values.forEach(handler::removeCallbacks); capsuleTimeouts.clear()
         lastActiveAt.clear(); wasActive.clear()
-        AlertRepository.removeWhere { true }
+        AlertRepository.removeWhere { !it.id.startsWith("test:") }
         runCatching { unbindService(keepAlive) }
     }
 
@@ -113,22 +114,22 @@ class LiveNotificationListener : NotificationListenerService() {
         }
     }
 
-    // ------------------------------------------------------------------ media-session-only feature scope
-    //
-    // The ColorOS Seedling Live Alert is media-session driven. We deliberately do not
-    // route calls, charging, timers, screen-recording or arbitrary notification types
-    // into this app. The plugin's private MediaLiveAlertController/provider is replaced
-    // only at this integration boundary with Android's public MediaSessionManager.
-    override fun onNotificationPosted(sbn: StatusBarNotification) {
-        // Intentionally ignored: a media-style notification is not itself the Live Alert.
-        // Actual playback state is sourced from MediaSessionManager below.
-    }
+    // ------------------------------------------------------------------ notifications
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) = handle(sbn)
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        // Session callbacks decide media-card lifetime; ordinary notifications are ignored.
+        AlertRepository.remove(NotificationRouter.idOf(sbn))
+    }
+
+    private fun handle(sbn: StatusBarNotification) {
+        val id = NotificationRouter.idOf(sbn)
+        val alert = runCatching { NotificationRouter.parse(this, sbn) }.getOrNull()
+        if (alert == null) AlertRepository.remove(id) else AlertRepository.upsert(alert)
     }
 
     private fun resyncAll() {
+        runCatching { activeNotifications }.getOrNull().orEmpty().forEach { handle(it) }
         runCatching { syncSessions(sessions.getActiveSessions(component)) }
     }
 
@@ -255,9 +256,7 @@ class LiveNotificationListener : NotificationListenerService() {
             canPrev = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
             canNext = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
             customActions = loadCustomActions(c, ps),
-            rating = rating,
-            contentLabelBitmap = md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-                ?.takeIf { display -> display !== art }
+            rating = rating
         )
 
         val previous = AlertRepository.postedAtOf(id)

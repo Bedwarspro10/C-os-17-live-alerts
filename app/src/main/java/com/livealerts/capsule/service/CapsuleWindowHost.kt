@@ -237,6 +237,8 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
 
     private fun open(alert: LiveAlert) {
         val sent = alert.contentIntent?.let { runCatching { it.send() }.isSuccess } ?: false
+        // Hotspot notifications usually carry a tether-settings intent; if not, open wireless settings.
+        if (!sent && alert.kind == AlertKind.HOTSPOT) startOutsideApp(Intent(Settings.ACTION_WIRELESS_SETTINGS))
         AlertRepository.setExpanded(false)
     }
 
@@ -273,6 +275,7 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
             primaryIndex = AlertRepository.primaryIndex(alerts, selected),
             expanded = expanded,
             layout = layout,
+            glowEnabled = settings.contourGlow,
             onToggleExpand = { AlertRepository.toggleExpanded() },
             onCycle = { AlertRepository.cycle(it) }
         )
@@ -280,23 +283,18 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
 
     @Composable
     private fun StackContent() {
-        val allAlerts by AlertRepository.alerts.collectAsState()
-        val selected by AlertRepository.selectedId.collectAsState()
+        val alerts by AlertRepository.alerts.collectAsState()
         val expanded by AlertRepository.expanded.collectAsState()
         val settings by SettingsStore.state.collectAsState()
         val blurOn by blurEnabled.collectAsState()
         val cut by cutout.collectAsState()
-        val currentMedia = allAlerts.firstOrNull { it.id == selected && it.kind == AlertKind.MEDIA }
-            ?: allAlerts.firstOrNull { it.kind == AlertKind.MEDIA }
-        val alerts = listOfNotNull(currentMedia)
 
         if (!settings.enabled) return
 
         val d = density
         val screenWidthDp = (wm.currentWindowMetrics.bounds.width() / d).dp
-        // MediaControl.upk config.json declares design-width=328dp.
-        val totalWidth = minOf(344.dp, screenWidthDp - 8.dp)
-        val handlers = remember(cut.centerX, cut.centerY, outputPanelAvailable) {
+        val totalWidth = minOf(CapsuleSpec.CardWidthMax + CapsuleSpec.StackSideInset * 2, screenWidthDp - 8.dp)
+        val handlers = remember(cut.centerX, cut.centerY) {
             CardHandlers(
                 onAction = { AlertRepository.perform(it) },
                 onMedia = { id, action, frac -> AlertRepository.mediaAction(id, action, frac) },
