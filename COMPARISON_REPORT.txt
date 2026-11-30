@@ -1,8 +1,9 @@
-Historical comparison record
+Source-first ColorOS 17 Seedling music-card port comparison
 
-This file came from the earlier short-route package comparison and is retained only as provenance. Its counts and file list describe that earlier generated package, not the current OEM-first project in this ZIP.
+Baseline: C-os-17-live-alerts-main (3).zip
+Comparison: this project working tree, with Gradle caches/build outputs excluded.
 
-Current project scope, source findings, file reuse and verification state are documented in:
-- OEM_PORT_AUDIT.md
-- IMPLEMENTATION_REPORT.md
-- SOURCE_MAP.md
+Result: 60 added files; 10 modified files; 0 missing non-cache files. The 10 omitted original entries are Gradle cache files only.
+49 additions are OEM source/reference material kept outside app/src/main. 9 additions are active app source/resources. 2 additions are audit/manifest documentation.
+
+See OEM_FILE_CHANGE_MANIFEST.txt for exact paths and SHA-256 values.

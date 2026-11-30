@@ -1,206 +1,95 @@
-# ColorOS 17 Seedling Music Live Alert — OEM-first port audit
+# ColorOS 17 Seedling Music Card — OEM-first port audit
 
-## Project target
+## Status and scope
 
-This package modifies the uploaded **`C-os-17-live-alerts-main (3).zip`** project in place. It does not use the earlier `ColorOS17-Seedling-Music-LiveAlert-Port.zip` as the project base.
+This is a source-level OEM-first port of the **expanded Seedling music card** shown in the supplied reference screenshots. The base remains the supplied `C-os-17-live-alerts-main` project. The original app source and resources are retained; the changes are additive or limited to the five active routing/build files listed in `OEM_FILE_CHANGE_MANIFEST.txt`.
 
-The runtime scope is intentionally limited to one feature: a compact **music capsule** and its corresponding horizontal **Seedling expanded music card**. General notification types such as calls, charging, timers, hotspot, screen recording, rides and delivery alerts are no longer routed into the overlay.
+**Build/device status: NOT BUILT and NOT DEVICE-VERIFIED.** The work environment has no Android SDK, no Gradle executable, and the supplied project has no `gradlew` script or wrapper JAR. XML/JSON parsing, source-asset identity checks, and ZIP integrity checks passed. This report does not claim pixel-perfect parity or a successful APK.
 
-## Source set inspected
+## Source classification
 
-The source investigation used the following supplied material:
+### A. Directly reused OEM material in the active APK source set
 
-- `extracted.zip` — decompiled SystemUI resource tree, including `res/`, `assets/` and raw DEX.
-- `SystemUIPlugin.apk_Decompiler.com.zip` — the separately installed Seedling SystemUI plugin source/resources.
-- `classes.dex_Decompiler.com.zip` through `classes9.dex_Decompiler.com.zip` — all nine DEX decompiler archives were scanned for Seedling, Live Alert, media-controller, plugin, shader and related symbols.
-- The user's Phase 1 morph investigation report and prior source-inventory/portability notes.
-- The earlier generated port ZIP was used as a comparison/reference only.
-
-### DEX cross-reference map
-
-| Archive | Relevant discoveries / use |
-|---|---|
-| `classes.dex` | Supporting OPlus media/artwork and framework references; no substitute for the plugin renderer. |
-| `classes2.dex` | `SeedlingPlugin` interface and `MediaSeedlingControlEx` bridge contract; also the ConicLight shader host/renderer support classes. |
-| `classes3.dex` | `MediaSeedlingControlExImpl` and COUI seek-bar / ConicLight support classes. |
-| `classes4.dex` | Main media Live Alert producer/provider path: `MediaLiveAlertController`, `MediaLiveAlertProvider`, `OplusMediaSeedlingController`, `MediaSeedling`, `SeedlingCardProvider`, artwork-colour code and related controller classes. |
-| `classes5.dex` | Supporting references found in the broad symbol scan; no primary Seedling renderer source was identified here. |
-| `classes6.dex` | Supporting media/framework references found by cross-scan; not treated as the primary implementation. |
-| `classes7.dex` | Separate `CapsulePlugin` contract. It is not the interface implemented by `SeedlingPluginService`; this distinction prevents using the wrong plugin interface. |
-| `classes8.dex` | Supporting COUI seek-bar / ConicLight generated callbacks and related classes. |
-| `classes9.dex` | Supplementary media-controller/action and media seek-bar callback code; used to cross-check the media action path. |
-
-The scan was broad across the nine archives. Decompiled identifiers can be obfuscated or synthetic, so absence of a named class in an archive is not proof that the archive has no indirect dependency.
-
-## The actual Seedling media renderer was found
-
-The separately supplied plugin APK contains the renderer, not just SystemUI's media-data producer.
-
-The source trace is:
-
-`MediaLiveAlertController` → `SeedlingCardServerProvider` → `DefaultLiveAlertProvider` → `NotificationDataParser` → `MediaStyleDataConverter` → `LACardSectionStyle.MEDIA_PLAYER_STYLE` → `media_card_section.xml` → `MediaPlayerSection` (`s1.java`).
-
-Important original source paths:
-
-- `com/oplus/systemui/plugins/shared/template/section/media/s1.java` — `MediaPlayerSection`.
-- `resources/res/layout/media_card_section.xml` — original expanded media-card layout.
-- `com/oplus/systemui/plugins/shared/template/component/light/f.java` — original `MultiLightDrawable`.
-- `com/oplus/systemui/plugins/shared/template/component/light/g.java` — original MultiLight `RuntimeShader` and uniform model.
-- `com/oplus/systemui/plugins/shared/template/component/view/coniclight/b.java` — original ConicLight/SpreadLight AGSL shader host.
-- `com/oplus/systemui/plugins/shared/template/component/view/coniclight/c.java` — ConicLight effect orchestration.
-- `com/oplus/systemui/plugins/shared/template/component/media/view/MediaBackGroundView.java` — OEM media-card background host.
-- `com/oplus/systemui/plugins/shared/template/component/media/view/DirectionAwareSeekBar.java` — OEM media progress/seek host.
-
-The plugin's `MediaPlayerSection` has direct call sites for both effects on the Seedling music card:
-
-- It constructs a `MultiLightDrawable` for `MediaBackGroundView` when the original feature flag is enabled.
-- It applies the media background's source-defined bottom inner-shadow preset (`k.r`) and outline preset (`i.u`).
-- It calls `DirectionAwareSeekBar.setConicLightColor(...)` using the artwork-derived media colour when ConicLight is enabled.
-
-This supersedes the earlier incomplete assumption that these effects were only proven in Quick Settings.
-
-## Original files reused
-
-### Original assets retained
-
-The full `MediaControl.upk` package from `extracted.zip` is copied byte-for-byte to:
-
-`app/src/main/assets/coloros_seedling/MediaControl.upk`
-
-SHA-256:
-
-`b712f6c43ba9b7dc781752bd662c8102496d7c604aeb7b09ef25b0b2630bec62`
-
-Its decoded assets/config/template are also retained under:
-
-`app/src/main/assets/coloros_seedling/`
-
-That folder includes the original SVG artwork/control icons, Lottie animation JSON, PNGs, config, card config, locale resources and page template. The Lottie files used by the card are copied as raw assets/resources; original SVG files remain available as references, while Android-runtime vector resources are used where an Android `ImageView` cannot load SVG directly.
-
-### Original AGSL shader source
-
-The AGSL source strings from the plugin's `RuntimeShader` constructors are included directly as Android raw resources:
-
-- `app/src/main/res/raw/seedling_multilight.agsl`  
-  SHA-256: `4f64bd7de2186c81922e4270accec342aed300532c3ec438e691969c8838ca65`
-- `app/src/main/res/raw/seedling_conic_light.agsl`  
-  SHA-256: `748e80d2aa206f78540b249adaa39766978ce4dc782c88a61799d419cd4b2226`
-
-These are original shader bodies, not newly drawn lookalikes. Their host/uniform wiring is adapted to the app-owned Views described below.
-
-### Original XML and capsule resources retained
-
-Original plugin XML references are preserved under:
-
-`app/src/main/assets/coloros_seedling/oem/layout/`
-
-This includes `media_card_section.xml`, the original capsule container/view layouts, capsule image/text and icon sections, and card root/page layouts.
-
-Original capsule background/foreground and left/right moon drawable XMLs are preserved under:
-
-`app/src/main/assets/coloros_seedling/oem/drawable/`
-
-The runtime capsule uses the original `capsule_view_bg_ic.xml` and `capsule_view_fg_ic.xml` drawables directly (the two XML files in `res/drawable` are byte-identical to the plugin originals). Their exact original values are supplied in app resources: black fill (`#FF000000`), 20dp corners, 1.3dp stroke and `#40959595` stroke color. The OEM private `CapsuleContainer`/moon-animation host is not loaded directly.
-
-### MultiLight circle and artwork pulse — original model values verified
-
-The original plugin sources were checked together, not just the shader uniform declaration:
-
-- `MediaPlayerSection_s1.java` creates a `MultiLightDrawable` spread-light model at `PositionEnum.SPECIFIED`, using the measured artwork center, with the spread-circle repeat count set to `1`.
-- `MultiLightAnimationParams_b.java` (`b.e`) supplies the card preset `(speed=0.6, frequency=1000, fadeIn=1000)`.
-- `MultiLightDrawable_f.java` runs a linear `ValueAnimator`; `MultiLightShaderParams_g.java` computes the finite animation duration from repeat count, frequency and speed. For this card preset it is approximately **1,667ms**, and the ring-radius uniform moves from **2,000 to 200** over the pulse.
-- The shader time seed is `(frequency × 3) / (speed × 4000)`, which evaluates to `1.25s` for this preset.
-- The app adapter uses these same circle preset values, the 1,667ms pulse duration and the measured album-centre anchor. The View/Drawable lifecycle and frame scheduling are app-hosted adaptations rather than the OEM `Drawable` instance.
-
-The 12 retained plugin Java source references in `assets/coloros_seedling/oem/source/` were checked against their exact decompiler paths; the retained copies are byte-identical. Their filenames are descriptive wrappers around the original obfuscated class names, and they are reference files, not app-compiled source.
-
-## Direct port, adaptation and unavoidable replacement
-
-| Area | Treatment | Details |
+| Active app file/resource | OEM source | Verification |
 |---|---|---|
-| MultiLight AGSL body | **Direct original source** | Included byte-for-byte as `seedling_multilight.agsl`. |
-| ConicLight AGSL body | **Direct original source** | Included byte-for-byte as `seedling_conic_light.agsl`. |
-| MediaControl UPK | **Direct original asset package** | Preserved byte-for-byte; original Lottie/SVG/PNG/config resources retained. |
-| Media card XML | **Original reference + adapted runtime layout** | Original `media_card_section.xml` is retained. Runtime layout follows its hierarchy/order/dimensions but replaces OPlus-only custom widgets with app-owned Android Views. |
-| MultiLightDrawable | **Adapted host** | Shader source and card-specific preset intent are retained. The OEM Drawable depends on plugin/SystemUI lifecycle and custom shape/profile providers, so an app-owned `MultiLightCardBackground` hosts the same AGSL and source-derived shadow/outline/circle uniforms. |
-| ConicLight | **Adapted host** | Original AGSL and enabled-state uniform profile are used by `SeedlingConicSeekBar`. The OEM `DirectionAwareSeekBar`/COUI internals are not loaded into the app. |
-| Artwork colour | **Source-derived port** | Follows the OEM `ArtWorkOption` sampling path: reduce artwork to a maximum 36px edge, use dominant Palette colour, clamp saturation to at least 0.60, set value to 0.80, and apply the 0x1A alpha tint separately. |
-| Media controls | **Public API adapter** | Uses the active Android `MediaController` and real transport actions, seek support, optional heart rating, custom session actions and output picker fallback. |
-| Music capsule | **Direct XML + adapted host** | Uses original capsule background/foreground drawable XMLs and Seedling voiceprint assets directly; Compose supplies the app-owned capsule host and state. The private OPlus capsule container, plugin controller and left/right moon animation host cannot be instantiated by an ordinary Motorola app. |
-| Capsule/card transition | **Source-derived app adaptation** | Ports the source timings, interpolators, scale/alpha/blur values and cutout-to-card translation anchor. The private OEM scene engine/window controller is replaced with coordinated app overlay/Compose/Android View animators. |
-| SystemUI plugin hosting | **Unavoidable replacement** | The original plugin service is non-exported and loaded by OPlus SystemUI with private host callbacks/window privileges. A normal Motorola app cannot register itself as that SystemUI plugin. |
-| Alert source | **Unavoidable public-API replacement** | The app listens to `MediaSessionManager`; it does not invoke the privileged OPlus Card Server provider or copy its SystemUI singleton/controller chain. |
+| `res/raw/seedling_progress_conic.agsl` | `C0394n7` COUI ConicLight `RuntimeShader` body | Verbatim decoded AGSL; SHA-256 `995d0be113e53cfdfccb81430e47481726d978c604804962292333d215b963f6` |
+| `res/raw/seedling_multilight.agsl` | `MultiLightShaderParams.AGSL_CODE` (`g.java`) | Verbatim decoded AGSL; SHA-256 `4f64bd7de2186c81922e4270accec342aed300532c3ec438e691969c8838ca65` |
+| `res/raw/seedling_next_anim.json` | `MediaControl.upk/assets/images/next_anim.json` | Byte-for-byte match |
+| `res/raw/seedling_previous_anim.json` | `.../previous_anim.json` | Byte-for-byte match |
+| `res/raw/seedling_pause_transition_dark.json` | `.../pauseTransitionDark.json` | Byte-for-byte match |
+| `res/raw/seedling_play_transition_dark.json` | `.../playTransitionDark.json` | Byte-for-byte match |
+| `res/raw/seedling_spotify_transition_to_pause.json` | `.../spotifyTransitionToPause.json` | Byte-for-byte match |
+| `res/raw/seedling_spotify_transition_to_play.json` | `.../spotifyTransitionToPlay.json` | Byte-for-byte match |
+| `res/raw/seedling_voiceprint_dark.json` | `.../voiceprintDark.json` | Byte-for-byte match |
+| `res/drawable/seedling_previous_dark.xml` | `previousDark.svg` | Vector path `d` equals Android `pathData` |
+| `res/drawable/seedling_next_dark.xml` | `nextDark.svg` | Vector path `d` equals Android `pathData` |
+| `res/drawable/seedling_play_dark.xml` | `playDark.svg` | Vector path `d` equals Android `pathData` |
+| `res/drawable/seedling_pause_dark.xml` | `pauseDark.svg` | Vector path `d` equals Android `pathData` |
+| `res/drawable/seedling_spotify_devices.xml` | `spotifyDevices.svg` | Vector path `d` equals Android `pathData` |
+| `res/drawable/seedling_play_button_bg.xml` | plugin `button_oval_shape.xml` | Byte-for-byte match |
+| `res/drawable/seedling_app_icon_dark.xml` | `appIconDark.svg` | OEM SVG path and fill colors ported to an Android VectorDrawable for the no-app-icon fallback |
 
-## Morph details carried into the app
+The reference-only extraction under `OEM_SOURCE_REFERENCE/MediaControl_assets/` contains 47 image assets. All 47 match the corresponding `assets/images/` entries in the original `MediaControl.upk`. The UPK and extraction are kept outside `app/src/main`; they are not compiled or packaged into the APK.
 
-The Phase 1 investigation established distinct OEM scenes:
+### B. OEM code adapted and wired into the app
 
-- `C0785t` — capsule → expanded card.
-- `Q` — normal card → capsule.
-- `P` — interruption-aware card → capsule.
-- `H` / `I` — standard per-card appear/collapse.
-- `G` / `C0821k` — current-state/interruption-aware card fragments.
-- `C0801j` — normal four-stage capsule reveal.
-- `C0802k` — interruption-aware capsule reveal.
+| OEM source path | App-side port | Adaptation boundary |
+|---|---|---|
+| `DirectionAwareSeekBar` → `COUIIntentSeekBar` → `C0366m7` → `C0394n7` → `C0667x1` | `SeedlingConicSeekBar` in `SeedlingShaderViews.kt` | The OEM AGSL is direct; the Android `View`, canvas draw, event handling and COUI spring host are adapted to public Android APIs. |
+| `MediaBackGroundView` → `MultiLightDrawable` (`f.java`) → `MultiLightShaderParams` (`g.java`) | `MultiLightCardBackground` in `SeedlingShaderViews.kt` | OEM AGSL and source-derived parameter tuples are retained; OPlus Drawable/SystemUI attachment and invalidation are replaced by an app-owned hardware-accelerated `View`. |
+| OEM `media_card_section.xml` and `MediaControl.upk` page geometry | `seedling_media_card_port.xml` + `SeedlingMediaCardView.kt` | Geometry, card information hierarchy, control order, dimensions, typography and colors are transferred. `OplusLottieAnimationView`, `RotatableImageView`, `MediaBackGroundView`, and plugin-specific host views are replaced by Android/AppCompat-compatible hosts. |
+| OEM `MediaPlayerSection` model/controller data | `SeedlingMediaCardView.bind()` and `MediaInfo` | Public Android `MediaSession` metadata/actions are mapped to OEM card slots. Private Seedling provider objects cannot be called from an ordinary app. |
+| OEM `OplusPalette` artwork color selection | `Palette.from(bitmap).generate()` | AndroidX highest-population swatch is the public-API substitute. It is not guaranteed to choose the same color as OPlusPalette. |
+| OEM Seedling card open/close fragments | `animateSeedlingAppear()` / `animateSeedlingCollapse()` | Source-recovered durations/interpolators are applied to this app's overlay boundary. The OEM SystemUI window/plugin transition coordinator itself is not portable. |
 
-Source-derived timing and values carried into the app:
+### C. Host-only / proprietary behavior that cannot be directly imported
 
-- Normal card appear: 300ms; scale `0.4 → 1.03`; content alpha `0 → 1`; blur `12dp → 0`; foreground overlay `1 → 0` over 200ms after a 100ms delay.
-- Normal card collapse: 400ms; scale to `0.4`; content alpha to zero over 150ms; blur to 12dp; overlay to one over 150ms.
-- Per-card stagger in the OEM scene: 33ms.
-- Normal capsule reveal: four sequential stages of 50ms + 200ms + 300ms + 400ms = 950ms.
-- Normal card/capsule scene tracks run as parallel siblings in the original scene engine.
-- Interrupted capsule reveal is conditional: nominally 700ms or 900ms based on measured current width.
-- OEM interpolator values used where ported: `g.b=(.33,0,.67,1)`, `g.c=(.3,0,.1,1)`, `g.e=(.6,0,.1,1)`, `g.h=(.3,0,.83,.88)`, `g.i=(.17,.12,.67,1)`.
-- The app's card transition now computes its initial/final translation from the measured screen-space cutout center rather than shrinking in place.
+- `SeedlingPluginService`, `SeedlingPlugin`, plugin manager/provider loader, SystemUI `ViewRootManager`, and the private OPlus overlay attachment lifecycle are SystemUI-owned. The app uses its existing overlay service/window as the host instead.
+- The OEM per-card blur host is not exposed to normal apps. The app uses the existing stack window blur-behind where available; this is rectangular window blur, not the exact OPlus card-local blur implementation.
+- The OEM model's private recommendation payload and content-label bitmap are not part of the app's public `MediaSession` data. Those optional slots remain hidden rather than fabricated.
+- OEM-specific artwork rotation/shake triggers depend on private `RotatableImageView` state/provider callbacks. The screenshot's static album-art tile is implemented, but that optional provider-driven rotation behavior is not claimed as ported.
+- Android `RuntimeShader` is available from API 33. On API 31–32, the card retains a dark rounded surface, but the OEM AGSL V-light and progress-glow renderers are not available. On API 33+, the app creates hardware `RuntimeShader` hosts.
 
-### Morph work that is still adapted, not byte-identical
+## Exact source behavior carried into the app
 
-The private OPlus scene engine also orchestrates measured card bounds, the full capsule container rectangle, left/right moon views, resource-dependent geometry and state-machine callbacks. The app carries the source durations/easing and the principal card transforms, but does not reproduce every private keyframe/callback or the complete OEM moon-view choreography. The interruption-specific 700ms/900ms capsule reveal path is documented but not fully wired as a separate app state route.
+### Progress glow
 
-## Runtime scope and existing app architecture
+The true music-card path is `DirectionAwareSeekBar` → `COUIIntentSeekBar` → `C0366m7` (`ConicLightEffectRenderer`) → `C0394n7` (`RuntimeShader`) → `C0667x1` (`Paint` host). It is **not** the unrelated `barglow.agsl` guide-bar shader and not the separate Quick Settings ConicLight host.
 
-- The target project's existing application-owned overlay/window architecture is retained.
-- The expanded card and capsule use the same selected `LiveAlert`/media-session model.
-- Only `AlertKind.MEDIA` is accepted by `AlertRepository`.
-- General notifications are ignored by the notification listener; the active media-session list is the source of playback metadata/state.
-- The old test-alert UI, notification parser/router and charging monitor source files were removed from the target project.
-- The app keeps permission/setup controls for notification access, app overlay, lock-screen display and battery handling.
-- `Other media apps` remains an optional setting for sessions not in the preselected music-app list.
+The app uses the exact `C0394n7` shader string. The card's `Wg(7)` paint host overrides the lower-level shader defaults, so the initialized uniform set is used: `u_basicParams = [3, 1, 2, 0.2]`, spot radius `500`, and `w0 = 0.008`. `MediaPlayerSection` supplies artwork-derived RGB through `setConicLightColor`, which writes the same RGB to the shader start and end colors. The app maps the OEM PLAYING target to shape `[0.6, 0.6, 0.2, 0.2, 0.008]` and alpha `[1.0, 0.6]`; DRAGGING to shape `[0.2, 2.0, 0, 0, 0.014]` and alpha `[0.3, 0.3]`; OFF targets the inactive state. It uses the source-recovered 0.9 s and 0.3 s / 0.4 s spring response parameters as an app-side critically damped response approximation.
 
-## Known limits
+The renderer uses the OEM post-draw placement: horizontal overdraw of 300 px on each side, 450 px shader height, y-centering around the track, and SCREEN blending. The standard track is 6 dp, progress is 4 dp, progress padding is 0 dp, and no thumb is drawn. **There is no extra white linear-gradient overlay**; the OEM shader itself supplies the lit leading edge.
 
-1. The OEM plugin is not installed into or invoked by the Motorola app. That requires OPlus SystemUI plugin privileges, host callbacks and private provider infrastructure unavailable to an ordinary app.
-2. The OEM custom view classes (`MediaBackGroundView`, `DirectionAwareSeekBar`, COUI/OPlus view wrappers) are adapted to app-owned Android Views.
-3. The original MultiLight and ConicLight shader programs are retained, but the app-owned renderer is not the original proprietary Drawable/View host.
-4. The plugin's private shaped blur/ViewRootManager behavior cannot be used directly. The app uses public Android cross-window blur-behind where available and a `RenderEffect` content blur adapter.
-5. Media recommendation images are not generally exposed through the public `MediaSession` metadata contract; the card supports the slot but it may remain absent.
-6. Source-level similarity is not a claim of visual equivalence. The app has not been built or tested on the Motorola device in this environment.
+### V-shaped album-art backlight
 
-## Build and verification status
+The true card path is `MediaBackGroundView` → `MultiLightDrawable` → `MultiLightShaderParams`. `seedling_multilight.agsl` is the source shader, not a hand-painted gradient. The app-side host transfers the OEM card's bottom inner-shadow preset and its separate outline tuple. The card's outline model has a null position, so the app deliberately keeps the raw outline fade tuple instead of applying position-based normalization to it. The bottom inner-shadow placement receives the OEM size normalization. Artwork RGB is normalized to 0–1 for the shader uniforms.
 
-**Not built. Not emulator-tested. Not phone-tested.**
+The spread-light pulse uses the OEM one-shot configuration (speed 0.6, frequency 1000, fade-in 1000, repeat 1). Its expected duration is about 1667 ms; its ring-mask radius moves from 2000 to 200, and shader time begins at the OEM reset offset 1.25 s. The view updates the same uniforms using the app-owned frame lifecycle.
 
-This environment has no installed Gradle executable, no Gradle wrapper JAR in the supplied project, no Android SDK/SDK environment and no `adb`. I therefore cannot honestly claim a successful APK build or runtime verification.
+### Card geometry and assets
 
-Checks completed here:
+The `MediaControl.upk` design width is 328 dp. The port uses the OEM layout values: 44 dp album art, 10 dp artwork radius, 16 dp top/start margins, 24 dp app icon, 6 dp seek-row top margin, 14 dp seek row, 6 dp track / 4 dp progress, 42 dp control hot areas, 36 dp side controls, 42 dp play/pause target, 21 dp play margins, and 14 dp bottom placeholder. The source text styles are 16 dp medium title, 14 dp regular artist, and 10 dp regular elapsed/duration. The right output glyph remains visible in its OEM slot; when Android cannot open an output panel, it is disabled rather than removing the visual control.
 
-- All supplied ZIP archives were opened and their ZIP CRC/test checks passed.
-- The adapted Android XML resources parsed as well-formed XML.
-- All `R.raw`, `R.drawable` and `R.layout` references found in Kotlin sources resolved to files in the project.
-- `SeedlingMediaCardView` view IDs resolved against its adapted layout.
-- The final project archive is checked for ZIP integrity after packaging.
+## Remaining visual differences / unknowns
 
-## Recommended device verification
+- The app host is not the proprietary OPlus plugin renderer/window, so subtle blur, clipping, color-management, texture and frame-timing differences may remain.
+- Artwork palette selection may differ from `OplusPalette`.
+- The screenshot's live app icon and album artwork are session-provided runtime data, not fixed OEM artwork assets. The app shows the media session app icon/art when available and the OEM neutral placeholder when not.
+- The native recommendation and content-label extensions are hidden because their source data is unavailable to a normal media session.
+- The progress effect is enabled by the app's active PLAYING state. The OEM `setUseMaterialEffect` is gated by a private SystemUI feature bit, whose value is not exposed in the `.upk` page definition; this app-side activation is an explicit compatibility choice to match the supplied target screenshot.
+- Exact device screenshot comparison, runtime shader compilation and APK compilation remain unverified in this environment.
 
-On the Motorola device, verify notification-listener access, overlay permission and lock-screen accessibility before testing playback. Test a supported media session through: start playback → capsule appears → expand card → play/pause/previous/next/seek → album art changes → collapse back to capsule → pause timeout/session removal. Compare the result with the original ColorOS reference images, especially shader glow, blur strength, capsule morph alignment and per-app artwork tint.
+## Validation performed
 
-## Final package notes
+- Original project ZIP: archive integrity passed; 85 non-directory entries.
+- `MediaControl.upk`: archive integrity passed; 131 entries.
+- 47/47 extracted image assets matched their UPK source bytes.
+- 7/7 active player Lottie JSON files matched their UPK source bytes.
+- 5/5 primary transport/playback control vector path strings matched the OEM SVG path strings; the active heart/like VectorDrawable also matches the OEM SystemUI heart drawable byte-for-byte.
+- `seedling_play_button_bg.xml` matched the OEM `button_oval_shape.xml` byte-for-byte.
+- 27 Android XML files parsed; 13 JSON files parsed; no parser errors.
+- The final source comparison found 60 additions (49 OEM reference-only files, 9 active Android app source/resource files, and 2 audit/manifest documents), 10 modified files, and 0 missing non-cache files. The 10 omitted entries from the original ZIP are `.gradle` cache files only. No original app source or resource files were removed.
 
-The runtime capsule's base and foreground are the original plugin `capsule_view_bg_ic.xml` and `capsule_view_fg_ic.xml` drawables, copied byte-for-byte into the app's `res/drawable` folder. Their original color/stroke/corner resource values are supplied in app `values` resources. The original left/right moon drawables and original capsule/layout XML remain retained as OEM source references; the private moon animation/window host is not included as an app runtime dependency.
+### Animation wiring distinction
 
-The adapted media-card layout preserves the plugin media section's structure and measured dimension values, including the 14dp placeholder/footer spacing. The source card's leading heart/favorite action slot remains visible but disabled when the active media session exposes neither a rating nor a custom action for that slot; it is enabled only when a real action is available. This avoids presenting a nonfunctional button as working.
-
-The deliverable retains the complete supplied application source project (excluding local Gradle/cache/build artifacts), the original UPK and extracted assets used by the app, the exact original shader bodies, selected byte-identical plugin source references, original XML references, Phase 1 morph findings, and this audit. It does not embed the large raw firmware/decompiler ZIPs inside the app project; those were used as the external source set for the port.
-
-Static validation was repeated after the final source edits: Android resource XML parsing, project resource-reference checks, card layout ID checks, Kotlin delimiter/string/comment balance checks, and final ZIP CRC verification. These are static checks only. They do not replace a Gradle compile, emulator test or Motorola runtime test.
+All seven matching player Lottie JSON files were verified against the OEM UPK. Five are currently invoked by the app: previous/next control animations, play/pause transitions, and the compact-capsule voiceprint. The two Spotify-specific transition Lotties are retained as OEM-derived resources but are not currently invoked by the generic public `MediaSession` implementation. Their mere presence is not counted as a working runtime feature.

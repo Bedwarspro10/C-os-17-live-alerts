@@ -1,27 +1,40 @@
-# ColorOS 17 Seedling Music Live Alert — implementation report
+# RecreateTM Live Alerts — ColorOS 17 Seedling music card port
 
-**Current project:** this report describes the current contents of this project ZIP, not the earlier short-route media-card package.
+## Build status
 
-## Scope
-The project has been narrowed to the ColorOS Seedling Music Live Alert: one live music-session model drives the compact camera-cutout capsule and the horizontal expanded card. The existing app-owned overlay, permissions and accessibility/lock-screen plumbing are retained. Non-music notification events are not routed to the UI.
+**Not built and not device-tested.** This environment has no Android SDK or Gradle executable. The supplied base project contains `gradle-wrapper.properties` only; it does not include `gradlew` or `gradle-wrapper.jar`. Static validation and OEM-source comparisons are documented in `OEM_PORT_AUDIT.md`.
 
-## OEM source work
-The current `OEM_PORT_AUDIT.md` is the detailed source/portability report. Highlights:
-- The separately decompiled `SystemUIPlugin.apk` contains the actual Seedling `MediaPlayerSection` and direct MultiLight / ConicLight call sites.
-- Original `media_card_section.xml`, Capsule drawable XML, `MediaControl.upk`, Lottie/PNG/SVG assets and shader bodies are preserved in the project.
-- MultiLight and ConicLight AGSL bodies are exact source copies. Their Android view/drawable hosts are app-owned adaptations.
-- OEM morph source classes and timings are referenced in `assets/coloros_seedling/oem/PHASE1_MORPH_SOURCE_FINDINGS.md`; the app host ports the principal card scale, translation, alpha, blur and interpolator values while replacing SystemUI-owned scene/window/controller integration.
+## What this revision implements
 
-## Runtime code
-The active app path is:
-`MediaSessionManager` → `LiveNotificationListener` → `AlertRepository` → `LiveAlertCapsule` / `SeedlingMediaCardView`.
+The existing Live Alerts project remains the base. Media alerts now route through the new Android-view Seedling card host:
 
-The capsule and card are driven by the same selected media alert. The card provides metadata/artwork, playback controls, seek, OEM asset-backed button animation, artwork-derived tint and shader effects.
+- `ui/SeedlingMusicCard.kt` embeds the active card into the Compose stack.
+- `ui/SeedlingMediaCardView.kt` binds artwork, app icon, title, artist, elapsed/duration, heart/custom action, previous, play/pause, next and audio output controls.
+- `res/layout/seedling_media_card_port.xml` adapts the OEM `media_card_section.xml` geometry and uses public Android views plus Lottie views.
+- `ui/SeedlingShaderViews.kt` hosts the OEM progress ConicLight shader and OEM MultiLight background shader through Android `RuntimeShader` APIs.
+- `res/raw/seedling_progress_conic.agsl` and `seedling_multilight.agsl` contain the original decoded OEM AGSL shader strings.
+- The seven matching player Lottie JSON resources are direct UPK byte copies. Five are wired into current app flows (four expanded-card control transitions plus compact-capsule voiceprint); the two Spotify-specific transition files are retained as original resources but are not currently invoked by the generic public MediaSession path. The five primary transport/playback control vectors use OEM-identical path data; the heart/like vector is byte-for-byte identical to the OEM SystemUI drawable.
 
-## Verification status
-- XML resources parsed successfully.
-- Kotlin `R.raw`, `R.drawable`, `R.layout` and view-ID references were checked against project resources.
-- ZIP integrity is checked on the delivered package.
-- **No APK build, emulator test or Motorola device test is claimed.** This environment does not have Gradle, Gradle wrapper scripts/JAR, Android SDK or `adb`. The first Gradle sync/build must be run in Android Studio or a configured Android build environment.
+## Progress bar and V-light
 
-See `OEM_PORT_AUDIT.md` for direct-reuse/adaptation/replacement classifications and known limits.
+The progress bar uses the actual music-card COUI ConicLight source path, with the OEM `C0394n7` shader rather than the unrelated Quick Settings/barglow shader. It has the source-derived initialized uniform values, PLAYING/DRAGGING/OFF profiles, artwork-derived color, 6 dp background track, 4 dp progress, no thumb, 450 px shader height, 300 px side overdraw and SCREEN blend. No separate synthetic white gradient is layered over the OEM shader.
+
+The V-shaped ambient backlight uses the original `MultiLightShaderParams` shader and the media card's original bottom shadow/outline tuples. The proprietary OPlus drawable is replaced by an app-owned View that updates the same shader uniforms and one-shot pulse lifecycle.
+
+## Original functionality retained
+
+No original app source or resource file was removed. Ten existing files were modified: four project documentation files, `app/build.gradle.kts`, `CapsuleWindowHost.kt`, `AlertCards.kt`, `LiveAlertStack.kt`, `SeedlingMusicCard.kt`, and the fallback `seedling_artwork_dark.xml` resource. The new active app implementation consists of two Kotlin source files, one layout XML, four drawable XML resources, and two AGSL resources. The 49-file OEM reference bundle is outside `app/src/main` and is not counted as implementation. The base app's other alert types, notification routing, overlay service and settings remain in the source tree.
+
+## Known host adaptations and limits
+
+- The app uses Android public `MediaSession` data/actions instead of OPlus-private Seedling provider payloads.
+- OPlusPalette is replaced by AndroidX Palette's highest-population swatch.
+- OPlus plugin/SystemUI window attachment and blur-host APIs are not portable; the existing app overlay/window is used and its blur is rectangular when available.
+- Recommendations and the private content-label slot stay hidden when the public session has no equivalent data.
+- OEM `RotatableImageView`'s private rotation/shake provider callbacks are not included.
+- RuntimeShader effects require API 33+. On API 31–32 the rounded dark host surface remains, but the two OEM shader effects do not render.
+- The OEM material effect feature bit is private; this app enables the source-derived progress effect while playing to match the provided target screenshot.
+
+## Static validation
+
+See `OEM_PORT_AUDIT.md` and `OEM_FILE_CHANGE_MANIFEST.txt` for asset identity checks, XML/JSON parsing results, source-to-app wiring, exact additions/modifications and limitations. The manifest includes SHA-256 hashes for all added and modified files. A successful APK build and screenshot comparison are still required before calling this finished or pixel-identical.

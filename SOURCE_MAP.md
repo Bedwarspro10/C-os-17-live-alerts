@@ -1,36 +1,35 @@
 # ColorOS 17 Seedling Music Live Alert — source map
 
-This is the current source map for the modified app. For full method-level source findings, see:
-- `OEM_PORT_AUDIT.md`
-- `app/src/main/assets/coloros_seedling/oem/PHASE1_MORPH_SOURCE_FINDINGS.md`
-- `app/src/main/assets/coloros_seedling/oem/source/README.md`
+**Current source-of-truth audit:** [`OEM_PORT_AUDIT.md`](OEM_PORT_AUDIT.md). This file supersedes the earlier preliminary statement that the card did not use the ConicLight renderer. That earlier conclusion was based on an incomplete method trace and is not valid for the actual `MediaPlayerSection` path.
 
-## OEM source layers
-1. `extracted.zip`: SystemUI resources, raw multidex and `assets/MediaControl.upk`.
-2. `SystemUIPlugin.apk_Decompiler.com.zip`: the dynamically hosted Seedling plugin implementation, including the actual media section, custom view classes, MultiLight and ConicLight.
-3. `classes.dex` … `classes9.dex` decompiler archives: host integration, plugin contract, media-session/controller paths and COUI shader/seek support.
-4. `MediaControl.upk`: Seedling media-card template/data assets, including control animations and icons.
+## Active implementation path
 
-## Key source locations
-- Plugin media section: `sources/com/oplus/systemui/plugins/shared/template/section/media/s1.java`
-- Media card layout: `resources/res/layout/media_card_section.xml`
-- MultiLight: `sources/com/oplus/systemui/plugins/shared/template/component/light/f.java`, `g.java`, `k.java`, `i.java`
-- ConicLight: `sources/com/oplus/systemui/plugins/shared/template/component/view/coniclight/a.java`, `b.java`, `c.java`
-- Media background / seekbar: `sources/com/oplus/systemui/plugins/shared/template/component/media/view/MediaBackGroundView.java`, `DirectionAwareSeekBar.java`
-- SystemUI producer: `com/oplus/systemui/media/seedling/livealert/MediaLiveAlertController.java`
-- SystemUI provider/bridge: `MediaLiveAlertProvider.java`, `SeedlingCardProvider.java`, `OplusMediaSeedlingController.java`
-- Actual plugin contract: `com.android.systemui.plugins.statusbar.SeedlingPlugin` (classes2)
-- Separate `CapsulePlugin` interface is not the Seedling plugin contract (classes7).
+1. `AlertCards.kt` routes `AlertKind.MEDIA` to `SeedlingMusicCard`.
+2. `SeedlingMusicCard.kt` creates/updates `SeedlingMediaCardView` through `AndroidView`.
+3. `SeedlingMediaCardView.kt` inflates `seedling_media_card_port.xml`, binds artwork/title/artist/times and media controls, plays the OEM Lottie transitions, and applies artwork-derived color.
+4. `SeedlingShaderViews.kt` contains two active shader hosts:
+   - `SeedlingConicSeekBar`: OEM `C0394n7` ConicLight AGSL, adapted COUI seek-bar host and PLAYING/DRAGGING/OFF state handling.
+   - `MultiLightCardBackground`: OEM `MultiLightShaderParams` AGSL, adapted OPlus drawable host for the V-shaped card lighting.
+5. Active resources are in `app/src/main/res/`: OEM-matched Lottie JSON, control-vector path data, and the two AGSL shaders.
 
-## App-side adapter paths
-- `app/src/main/java/com/livealerts/capsule/service/LiveNotificationListener.kt`: public Android active-media-session listener.
-- `app/src/main/java/com/livealerts/capsule/data/AlertRepository.kt`: shared media-session/alert state.
-- `app/src/main/java/com/livealerts/capsule/ui/LiveAlertCapsule.kt`: compact Seedling-style music capsule.
-- `app/src/main/java/com/livealerts/capsule/ui/SeedlingMediaCardView.kt`: adapted media-card binding, controls and source-derived card morph.
-- `app/src/main/java/com/livealerts/capsule/ui/SeedlingShaderViews.kt`: app-owned hosts for the original AGSL bodies.
-- `app/src/main/res/layout/seedling_media_card_port.xml`: app-compatible adaptation of the original `media_card_section.xml`.
+## OEM source-to-app mapping
 
-## Port boundary
-The OEM plugin service is private to OPlus SystemUI and requires host callbacks, privileged window type/flags, ContextHandler and plugin manager. Those cannot be invoked by an ordinary Motorola app. The project therefore ports reusable assets, XML structure, shader bodies, card behavior and animation values while replacing only the unavailable host/window/provider integration with the existing app's overlay and public Android media-session APIs.
+| OEM source | App target | Classification |
+|---|---|---|
+| `MediaControl.upk` / `pages/index.json` | `SeedlingMediaCardView`, `seedling_media_card_port.xml` | Host/page structure adapted from OEM design |
+| `media_card_section.xml`, `MediaPlayerSection` | `seedling_media_card_port.xml`, `SeedlingMediaCardView.kt` | Layout/logic adapted |
+| `DirectionAwareSeekBar` → `COUIIntentSeekBar` | `SeedlingConicSeekBar` | View and host adapted |
+| `C0366m7` / `C0394n7` | `SeedlingConicSeekBar` / `seedling_progress_conic.agsl` | Original renderer shader direct; host adapted |
+| `MediaBackGroundView` / `MultiLightDrawable` / `MultiLightShaderParams` | `MultiLightCardBackground` / `seedling_multilight.agsl` | Original shader direct; drawable host adapted |
+| Player Lottie files in `MediaControl.upk` | `res/raw/seedling_*.json` | Direct byte reuse |
+| Five primary control SVGs | `res/drawable/seedling_*.xml` | Path-data port verified equal |
+| `button_oval_shape.xml` | `seedling_play_button_bg.xml` | Direct byte reuse |
+| `SeedlingPluginService` / plugin runtime / SystemUI overlay | Existing app overlay window | Proprietary host boundary replaced with app host |
 
-**Do not interpret this adapter as the original OEM plugin APK running on Motorola.**
+## Historical preliminary finding
+
+A prior Phase 1 note classified the card's progress ConicLight path as not found and described the visible `barglow.agsl`/Quick Settings shader as the only path. The later full trace through `MediaPlayerSection` and `DirectionAwareSeekBar` established the actual card path through `COUIIntentSeekBar` → `C0366m7` → `C0394n7`. Use `OEM_PORT_AUDIT.md` for the corrected trace and values.
+
+## Limits
+
+The plugin runtime, private SystemUI window integration, OPlus blur host and private media data providers are not ordinary app APIs. See the audit for adapted behaviors and features intentionally left unavailable. The project has not been assembled or run on a device; no visual-parity claim is made before that validation.
