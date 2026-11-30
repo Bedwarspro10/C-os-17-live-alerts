@@ -81,7 +81,11 @@ fun LiveAlertCapsule(
     hasSeedlingCard: Boolean = alerts.any { it.kind == AlertKind.MEDIA && it.media != null }
 ) {
     val alert = alerts[primaryIndex.coerceIn(0, alerts.lastIndex)]
-    val secondary = if (alerts.size > 1) alerts[(primaryIndex + 1) % alerts.size] else null
+    // Paused media sessions linger for minutes; they must not show up as a ghost second island.
+    val badgeCandidates = alerts.filterIndexed { i, a ->
+        i != primaryIndex.coerceIn(0, alerts.lastIndex) && !(a.kind == AlertKind.MEDIA && a.media?.isPlaying == false)
+    }
+    val secondary = badgeCandidates.firstOrNull()
 
     val slot = CapsuleSpec.CompactSlot + layout.extraWidth
     val compactWidth = layout.cutoutWidth + slot * 2
@@ -100,15 +104,15 @@ fun LiveAlertCapsule(
         if (expanded) {
             returningFromCard = true
         } else {
-            delay(CardCollapseMs + 300L)
+            delay(CardCollapseMs + 150L)
             returningFromCard = false
         }
     }
     val enter = when {
         !seedlingStack -> fadeIn(CapsuleSpec.effects()) + scaleIn(CapsuleSpec.spatial(), initialScale = 0.6f)
-        returningFromCard -> fadeIn(tween(durationMillis = 180, delayMillis = CardCollapseMs.toInt() - 100)) +
+        returningFromCard -> fadeIn(tween(durationMillis = 180, delayMillis = CardCollapseMs.toInt() + 50)) +
             scaleIn(
-                tween(durationMillis = 240, delayMillis = CardCollapseMs.toInt() - 100, easing = FastOutSlowInEasing),
+                tween(durationMillis = 240, delayMillis = CardCollapseMs.toInt() + 50, easing = FastOutSlowInEasing),
                 initialScale = 0.6f
             )
         else -> fadeIn(CapsuleSpec.effects()) + scaleIn(CapsuleSpec.spatial(), initialScale = 0.6f)
@@ -172,7 +176,7 @@ fun LiveAlertCapsule(
                 Spacer(Modifier.width(gap))
                 SecondaryBadge(
                     alert = secondary,
-                    count = alerts.size,
+                    count = badgeCandidates.size + 1,
                     size = badgeSize,
                     glowEnabled = glowEnabled,
                     onClick = { onCycle(1) }
