@@ -93,11 +93,7 @@ data class MediaInfo(
     val canPrev: Boolean = true,
     val canNext: Boolean = true,
     val customActions: List<MediaCustomAction> = emptyList(),
-    val rating: MediaRating? = null,
-    /** Optional media/provider source glyph corresponding to the Seedling card content label. */
-    val contentLabelBitmap: Bitmap? = null,
-    /** Provider recommendation artwork (typically absent from public MediaSession metadata). */
-    val recommendationImages: List<Bitmap> = emptyList()
+    val rating: MediaRating? = null
 ) {
     fun currentPositionMs(nowElapsed: Long = SystemClock.elapsedRealtime()): Long {
         val p = if (isPlaying) positionMs + ((nowElapsed - updateElapsedMs) * speed).toLong() else positionMs
