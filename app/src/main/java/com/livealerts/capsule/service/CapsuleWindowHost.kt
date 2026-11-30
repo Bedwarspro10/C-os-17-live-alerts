@@ -104,13 +104,9 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
         cutout.value = readCutout(null)
         blurEnabled.value = readBlurEnabled()
 
-        val capsule = newComposeView { CapsuleContent() }.apply {
-            setOnApplyWindowInsetsListener { v, insets ->
-                cutout.value = readCutout(insets)
-                v.onApplyWindowInsets(insets)
-                insets
-            }
-        }
+        // Cutout is read from the display / window metrics only. Reading it from this window's own insets
+        // fed window-local coordinates back into the window position and made the capsule drift sideways.
+        val capsule = newComposeView { CapsuleContent() }
         val stack = newComposeView { StackContent() }.apply {
             // Tapping anywhere outside the cards folds the stack back into the capsule.
             setOnTouchListener { _, ev ->
@@ -177,7 +173,6 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
 
     fun refreshCutout() {
         cutout.value = readCutout(null)
-        capsuleView?.requestApplyInsets()
     }
 
     private fun newComposeView(content: @Composable () -> Unit) = ComposeView(context).apply {
@@ -236,9 +231,12 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
         return CutoutInfo(d.widthPixels / 2f, 20f * d.density, 24f * d.density, 24f * d.density)
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private fun readCutout(insets: WindowInsets?): CutoutInfo {
         val bounds = wm.currentWindowMetrics.bounds
-        val cut = (insets ?: wm.currentWindowMetrics.windowInsets).displayCutout
+        // Display.getCutout() is in screen coordinates; window insets are relative to the window frame.
+        val cut = runCatching { context.display?.cutout }.getOrNull()
+            ?: wm.currentWindowMetrics.windowInsets.displayCutout
         val rect = cut?.boundingRects
             ?.filter { it.top <= 1 && it.width() > 0 }
             ?.minByOrNull { abs(it.exactCenterX() - bounds.width() / 2f) }
