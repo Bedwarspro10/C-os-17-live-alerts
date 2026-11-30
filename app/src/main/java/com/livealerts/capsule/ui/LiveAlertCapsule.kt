@@ -2,10 +2,13 @@ package com.livealerts.capsule.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -34,7 +37,11 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.livealerts.capsule.R
 import com.livealerts.capsule.model.AlertKind
 import com.livealerts.capsule.model.LiveAlert
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 /**
@@ -68,7 +76,9 @@ fun LiveAlertCapsule(
     layout: CapsuleLayout,
     glowEnabled: Boolean,
     onToggleExpand: () -> Unit,
-    onCycle: (Int) -> Unit
+    onCycle: (Int) -> Unit,
+    /** True when the stack window holds a Seedling music card (it may exist even if its capsule is hidden). */
+    hasSeedlingCard: Boolean = alerts.any { it.kind == AlertKind.MEDIA && it.media != null }
 ) {
     val alert = alerts[primaryIndex.coerceIn(0, alerts.lastIndex)]
     val secondary = if (alerts.size > 1) alerts[(primaryIndex + 1) % alerts.size] else null
@@ -80,10 +90,39 @@ fun LiveAlertCapsule(
     val badgeSize = CapsuleSpec.CompactHeight
     val gap = 6.dp
 
+    // The Seedling music card morphs out of, and back into, the cutout on its own (300 ms open / 400 ms
+    // close). If the capsule also animates at that moment you see two capsules at once. So with a media
+    // card in the stack the capsule disappears instantly on open, and only returns near the end of the
+    // card's collapse. Without a media card the original spring animations are kept.
+    val seedlingStack = hasSeedlingCard
+    var returningFromCard by remember { mutableStateOf(false) }
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            returningFromCard = true
+        } else {
+            delay(CardCollapseMs + 300L)
+            returningFromCard = false
+        }
+    }
+    val enter = when {
+        !seedlingStack -> fadeIn(CapsuleSpec.effects()) + scaleIn(CapsuleSpec.spatial(), initialScale = 0.6f)
+        returningFromCard -> fadeIn(tween(durationMillis = 180, delayMillis = CardCollapseMs.toInt() - 100)) +
+            scaleIn(
+                tween(durationMillis = 240, delayMillis = CardCollapseMs.toInt() - 100, easing = FastOutSlowInEasing),
+                initialScale = 0.6f
+            )
+        else -> fadeIn(CapsuleSpec.effects()) + scaleIn(CapsuleSpec.spatial(), initialScale = 0.6f)
+    }
+    val exit = if (seedlingStack) {
+        ExitTransition.None
+    } else {
+        fadeOut(CapsuleSpec.effectsFast()) + scaleOut(CapsuleSpec.spatialFast(), targetScale = 0.6f)
+    }
+
     AnimatedVisibility(
         visible = !expanded,
-        enter = fadeIn(CapsuleSpec.effects()) + scaleIn(CapsuleSpec.spatial(), initialScale = 0.6f),
-        exit = fadeOut(CapsuleSpec.effectsFast()) + scaleOut(CapsuleSpec.spatialFast(), targetScale = 0.6f)
+        enter = enter,
+        exit = exit
     ) {
         Row(verticalAlignment = Alignment.Top) {
             // Mirror spacer so the camera hole stays centred while the badge hangs off the right.
@@ -142,6 +181,9 @@ fun LiveAlertCapsule(
         }
     }
 }
+
+/** Length of the Seedling card's collapse morph (SeedlingMediaCardView.animateSeedlingCollapse). */
+private const val CardCollapseMs = 400L
 
 // ============================================================================ compact
 

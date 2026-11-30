@@ -1,13 +1,8 @@
 package com.livealerts.capsule.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +29,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.livealerts.capsule.model.AlertKind
 import com.livealerts.capsule.model.LiveAlert
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -55,42 +53,74 @@ fun LiveAlertStack(
     onDismiss: (String) -> Unit,
     onOpen: (LiveAlert) -> Unit
 ) {
-    AnimatedVisibility(
-        visible = visible && alerts.isNotEmpty(),
-        enter = fadeIn(CapsuleSpec.effects()) +
-            scaleIn(CapsuleSpec.spatial(), initialScale = 0.82f, transformOrigin = TransformOrigin(0.5f, 0f)),
-        // Keep the overlay alive for the Seedling card's source-derived 400ms collapse morph.
-        // The individual music card handles its own scale/translation back to the cutout.
-        exit = fadeOut(tween(durationMillis = 400)) +
-            scaleOut(tween(durationMillis = 400), targetScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f))
+    val show = visible && alerts.isNotEmpty()
+
+    // Keep the stack composed while the Seedling card plays its own 400 ms collapse morph.
+    // (This used to be AnimatedVisibility with fade + scale on top of the card's own scale/translate/fade.
+    // Two transforms fighting over one view is what produced the ghosting and the double capsule.)
+    var retained by remember { mutableStateOf(show) }
+    LaunchedEffect(show) {
+        if (show) retained = true else {
+            delay(SeedlingCollapseMs)
+            retained = false
+        }
+    }
+    if (!show && !retained) return
+
+    // Enter/exit for every card EXCEPT the Seedling media card, which animates itself.
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val present by animateFloatAsState(
+        targetValue = if (show && entered) 1f else 0f,
+        animationSpec = if (show) CapsuleSpec.effects() else tween(durationMillis = 400),
+        label = "stackAlpha"
+    )
+    val grow by animateFloatAsState(
+        targetValue = if (show && entered) 1f else 0f,
+        animationSpec = if (show) CapsuleSpec.spatial() else tween(durationMillis = 400),
+        label = "stackScale"
+    )
+
+    val shown = alerts.take(CapsuleSpec.MaxStackCards)
+    LazyColumn(
+        modifier = Modifier.width(width),
+        contentPadding = PaddingValues(
+            horizontal = CapsuleSpec.StackSideInset,
+            vertical = CapsuleSpec.StackTopInset
+        ),
+        verticalArrangement = Arrangement.spacedBy(CapsuleSpec.CardGap),
+        userScrollEnabled = false
     ) {
-        val shown = alerts.take(CapsuleSpec.MaxStackCards)
-        LazyColumn(
-            modifier = Modifier.width(width),
-            contentPadding = PaddingValues(
-                horizontal = CapsuleSpec.StackSideInset,
-                vertical = CapsuleSpec.StackTopInset
-            ),
-            verticalArrangement = Arrangement.spacedBy(CapsuleSpec.CardGap),
-            userScrollEnabled = false
-        ) {
-            items(shown, key = { it.id }) { alert ->
-                SwipeableCard(
-                    onDismiss = { onDismiss(alert.id) },
-                    onCollapse = onCollapse,
-                    onTap = { onOpen(alert) },
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = CapsuleSpec.effects(),
-                        placementSpec = CapsuleSpec.spatial<IntOffset>(),
-                        fadeOutSpec = CapsuleSpec.effectsFast()
-                    )
-                ) {
+        items(shown, key = { it.id }) { alert ->
+            val seedling = alert.kind == AlertKind.MEDIA && alert.media != null
+            SwipeableCard(
+                onDismiss = { onDismiss(alert.id) },
+                onCollapse = onCollapse,
+                onTap = { onOpen(alert) },
+                modifier = Modifier.animateItem(
+                    fadeInSpec = CapsuleSpec.effects(),
+                    placementSpec = CapsuleSpec.spatial<IntOffset>(),
+                    fadeOutSpec = CapsuleSpec.effectsFast()
+                )
+            ) {
+                val cardModifier = if (seedling) Modifier else Modifier.graphicsLayer {
+                    alpha = present.coerceIn(0f, 1f)
+                    val from = if (show) 0.82f else 0.9f
+                    val s = from + (1f - from) * grow
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                }
+                Box(cardModifier) {
                     AlertCard(alert, blurActive, handlers, expanded = visible)
                 }
             }
         }
     }
 }
+
+/** Seedling card collapse morph (400 ms) plus a little slack; the stack must outlive it. */
+private const val SeedlingCollapseMs = 450L
 
 @Composable
 private fun SwipeableCard(

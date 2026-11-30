@@ -25,10 +25,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.palette.graphics.Palette
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.doOnLayout
 import com.airbnb.lottie.LottieAnimationView
 import com.livealerts.capsule.R
 import com.livealerts.capsule.model.LiveAlert
 import com.livealerts.capsule.model.MediaAction
+import com.livealerts.capsule.model.MediaInfo
 import kotlin.math.max
 import kotlin.math.min
 
@@ -65,19 +67,29 @@ class SeedlingMediaCardView @JvmOverloads constructor(
     private var morphAnimator: AnimatorSet? = null
     private var isExpandedState: Boolean? = null
     private var lastArtwork: Bitmap? = null
-    private var artworkBoundOnce: Boolean = false
-    private var lastBoundAppIcon: Bitmap? = null
-    private var appIconBoundOnce: Boolean = false
     private var accentColor: Int = Color.WHITE
     private var colorAnimator: ValueAnimator? = null
     private var currentBlurActive: Boolean = false
-    private var lastSurfaceBlurActive: Boolean? = null
-    private var lastSurfaceAccentColor: Int? = null
-    private var recommendationsAreEmpty: Boolean = true
     private var lastBoundPlaying: Boolean? = null
     private var pendingPlayingTarget: Boolean? = null
     private var boundAlert: LiveAlert? = null
     private var boundHandlers: CardHandlers? = null
+
+    // What the last full bind() applied. bind() runs on every 250 ms position tick, so these let it
+    // skip re-applying artwork, text, drawables and listeners when nothing but the position changed.
+    private var staticAlert: LiveAlert? = null
+    private var staticHandlers: CardHandlers? = null
+    private var staticBlur: Boolean? = null
+    private var shownArt: Bitmap? = null
+    private var shownIcon: Bitmap? = null
+    private var artSet = false
+    private var iconSet = false
+
+    // One surface drawable that is recoloured in place, instead of a new GradientDrawable per frame.
+    private val surfaceDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = 26f * resources.displayMetrics.density
+    }
 
     init {
         LayoutInflater.from(context).inflate(R.layout.seedling_media_card_port, this, true)
@@ -159,52 +171,86 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         handlers: CardHandlers,
         expanded: Boolean
     ) {
-        boundAlert = alert
         boundHandlers = handlers
         if (isExpandedState == null) {
             isExpandedState = false
             scaleX = 0.4f
             scaleY = 0.4f
+            // Stay invisible until the appear morph has moved the card onto the cutout. Otherwise the
+            // first frame shows a small black card at its resting spot, which reads as a second capsule.
+            this.alpha = 0f
             cardContent.alpha = 0f
             foregroundOverlay.alpha = 1f
             setContentBlur(12f)
         }
         if (isExpandedState != expanded) {
-            if (expanded) animateSeedlingAppear() else animateSeedlingCollapse()
+            // Set the state first: the morph helpers can run synchronously and check it.
             isExpandedState = expanded
+            if (expanded) animateSeedlingAppear() else animateSeedlingCollapse()
         }
         val media = alert.media ?: return
+        // Re-applying artwork, text, drawables and click listeners on every position tick re-lays-out
+        // the card four times a second, which is what made it flicker. Only do it when something changed.
+        if (alert != staticAlert || handlers !== staticHandlers || blurActive != staticBlur) {
+            staticAlert = alert
+            staticHandlers = handlers
+            staticBlur = blurActive
+            boundAlert = alert
+            bindStatic(alert, media, positionMs, blurActive, handlers)
+        }
+        bindPosition(positionMs, media)
+    }
+
+    /** Cheap per-tick update: elapsed time and the seek bar only. */
+    private fun bindPosition(positionMs: Long, media: MediaInfo) {
+        setTextIfChanged(elapsed, formatClock(positionMs / 1000L))
+        seek.setTrackPosition(positionMs, media.durationMs, media.seekEnabled)
+    }
+
+    private fun bindStatic(
+        alert: LiveAlert,
+        media: MediaInfo,
+        positionMs: Long,
+        blurActive: Boolean,
+        handlers: CardHandlers
+    ) {
         currentBlurActive = blurActive
-        val artworkChanged = !artworkBoundOnce || lastArtwork !== alert.art
-        if (artworkChanged) {
+        // Compare artwork by content: the session hands out a fresh Bitmap instance on every metadata
+        // read, and an identity check re-fired the light pulse and colour animation on each refresh.
+        if (!sameArtwork(lastArtwork, alert.art)) {
             lastArtwork = alert.art
-            artworkBoundOnce = true
             bgLight.triggerArtworkPulse()
             animateArtworkColor(colorFromArtwork(alert.art))
-            if (alert.art != null) art.setImageBitmap(alert.art)
-            else art.setImageResource(R.drawable.seedling_artwork_dark)
         }
         bgLight.setArtworkColor(accentColor)
         seek.setArtworkColor(accentColor)
         updateSurfaceTint()
 
-        if (!appIconBoundOnce || lastBoundAppIcon !== alert.appIcon) {
-            lastBoundAppIcon = alert.appIcon
-            appIconBoundOnce = true
-            if (alert.appIcon != null) appIcon.setImageBitmap(alert.appIcon)
-            else appIcon.setImageResource(R.drawable.seedling_app_icon_dark)
+        if (!artSet || !sameArtwork(shownArt, alert.art)) {
+            artSet = true
+            shownArt = alert.art
+            if (alert.art != null) art.setImageBitmap(alert.art) else art.setImageResource(R.drawable.seedling_artwork_dark)
+        }
+        if (!iconSet || !sameArtwork(shownIcon, alert.appIcon)) {
+            iconSet = true
+            shownIcon = alert.appIcon
+            if (alert.appIcon != null) {
+                appIcon.setImageBitmap(alert.appIcon)
+            } else {
+                // OEM appIconDark.svg is the original neutral fallback; real sessions supply their app icon.
+                appIcon.setImageResource(R.drawable.seedling_app_icon_dark)
+            }
         }
         appIcon.visibility = View.VISIBLE
         // Public MediaSession metadata does not expose the OEM-only content-label bitmap.
         // Keep the OEM slot collapsed rather than substituting a fabricated icon.
-        contentLabel.setImageDrawable(null)
+        if (contentLabel.drawable != null) contentLabel.setImageDrawable(null)
         contentLabel.visibility = View.GONE
-        title.text = alert.title
-        artist.text = alert.subtitle.ifBlank { alert.appLabel }
+        setTextIfChanged(title, alert.title)
+        setTextIfChanged(artist, alert.subtitle.ifBlank { alert.appLabel })
         title.isSelected = true
         artist.isSelected = true
-        elapsed.text = formatClock(positionMs / 1000L)
-        duration.text = if (media.durationMs > 0L) formatClock(media.durationMs / 1000L) else "--:--"
+        setTextIfChanged(duration, if (media.durationMs > 0L) formatClock(media.durationMs / 1000L) else "--:--")
         seek.setTrackPosition(positionMs, media.durationMs, media.seekEnabled)
         seek.setPlaybackState(media.isPlaying)
         seek.setArtworkColor(accentColor)
@@ -213,7 +259,7 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         } else if (lastBoundPlaying != media.isPlaying) {
             // MediaLiveAlertController plays the matching OEM transition when PlaybackState flips.
             if (pendingPlayingTarget != media.isPlaying) {
-                playAnimation(playAnim, if (media.isPlaying) R.raw.seedling_pause_transition_dark else R.raw.seedling_play_transition_dark)
+                playAnimation(playAnim, if (media.isPlaying) R.raw.seedling_pause_transition_dark else R.raw.seedling_play_transition_dark, playPause)
             }
             lastBoundPlaying = media.isPlaying
             pendingPlayingTarget = null
@@ -225,7 +271,6 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         // `CardBackgroundView` used ViewRootManager blur(radius = 100 or 540 * alpha).
         // The actual blur is provided by the app-owned stack window's FLAG_BLUR_BEHIND.
         // This parameter only controls the card's opaque fallback tint if Android blur is unavailable.
-        alpha = 1f
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         val custom = media.customActions.firstOrNull()
@@ -267,14 +312,14 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         prev.alpha = if (media.canPrev) 1f else 0.42f
         prev.setImageResource(if (media.canPrev) R.drawable.seedling_previous_dark else R.drawable.seedling_previous_dark_disable)
         prev.setOnClickListener {
-            playAnimation(prevAnim, R.raw.seedling_previous_anim)
+            playAnimation(prevAnim, R.raw.seedling_previous_anim, prev)
             handlers.onMedia(alert.id, MediaAction.PREVIOUS, 0f)
         }
 
         playPause.setImageResource(if (media.isPlaying) R.drawable.seedling_pause_dark else R.drawable.seedling_play_dark)
         playPause.setOnClickListener {
             pendingPlayingTarget = !media.isPlaying
-            playAnimation(playAnim, if (media.isPlaying) R.raw.seedling_play_transition_dark else R.raw.seedling_pause_transition_dark)
+            playAnimation(playAnim, if (media.isPlaying) R.raw.seedling_play_transition_dark else R.raw.seedling_pause_transition_dark, playPause)
             handlers.onMedia(alert.id, MediaAction.PLAY_PAUSE, 0f)
         }
 
@@ -282,7 +327,7 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         next.alpha = if (media.canNext) 1f else 0.42f
         next.setImageResource(if (media.canNext) R.drawable.seedling_next_dark else R.drawable.seedling_next_dark_disable)
         next.setOnClickListener {
-            playAnimation(nextAnim, R.raw.seedling_next_anim)
+            playAnimation(nextAnim, R.raw.seedling_next_anim, next)
             handlers.onMedia(alert.id, MediaAction.NEXT, 0f)
         }
 
@@ -325,8 +370,9 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         morphAnimator?.cancel()
         // Wait for the AndroidView to be measured so the cutout-to-card translation is
         // calculated from real screen geometry, as the OEM H fragment does.
-        post {
-            if (isExpandedState != true || width <= 0 || height <= 0) return@post
+        doOnLayout {
+            if (isExpandedState != true) return@doOnLayout
+            if (width <= 0 || height <= 0) { alpha = 1f; return@doOnLayout }
             val origin = boundHandlers
             val location = IntArray(2)
             getLocationOnScreen(location)
@@ -344,6 +390,7 @@ class SeedlingMediaCardView @JvmOverloads constructor(
 
             translationX = startX
             translationY = startY
+            alpha = 1f // positioned on the cutout: safe to show now
             val scaleCurve = PathInterpolator(0.3f, 0f, 0.1f, 1f) // original g.c
             val fadeCurve = PathInterpolator(0.33f, 0f, 0.67f, 1f) // original g.b
             val scaleXAnim = ObjectAnimator.ofFloat(this, View.SCALE_X, scaleX, 1.03f).apply {
@@ -391,8 +438,8 @@ class SeedlingMediaCardView @JvmOverloads constructor(
      */
     private fun animateSeedlingCollapse() {
         morphAnimator?.cancel()
-        post {
-            if (width <= 0 || height <= 0) return@post
+        doOnLayout {
+            if (width <= 0 || height <= 0) return@doOnLayout
             val origin = boundHandlers
             val location = IntArray(2)
             getLocationOnScreen(location)
@@ -450,7 +497,7 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         }
     }
 
-    private fun playAnimation(view: LottieAnimationView, rawRes: Int) {
+    private fun playAnimation(view: LottieAnimationView, rawRes: Int, underlying: View? = null) {
         runCatching {
             view.cancelAnimation()
             view.removeAllAnimatorListeners()
@@ -458,22 +505,40 @@ class SeedlingMediaCardView @JvmOverloads constructor(
             view.repeatCount = 0
             view.progress = 0f
             view.visibility = View.VISIBLE
+            // Hide the static glyph for the length of the animation. Leaving both visible drew every
+            // control twice (the "ghost" icon) until the Lottie finished.
+            underlying?.visibility = View.INVISIBLE
             view.addAnimatorListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     view.visibility = View.GONE
+                    underlying?.visibility = View.VISIBLE
                 }
                 override fun onAnimationCancel(animation: Animator) {
                     view.visibility = View.GONE
+                    underlying?.visibility = View.VISIBLE
                 }
             })
             view.playAnimation()
-        }.onFailure { view.visibility = View.GONE }
+        }.onFailure {
+            view.visibility = View.GONE
+            underlying?.visibility = View.VISIBLE
+        }
+    }
+
+    private fun setTextIfChanged(view: TextView, value: CharSequence) {
+        // TextView.setText always re-lays-out and restarts the marquee, even for identical text.
+        if (view.text.toString() != value.toString()) view.text = value
+    }
+
+    private fun sameArtwork(a: Bitmap?, b: Bitmap?): Boolean {
+        if (a === b) return true
+        if (a == null || b == null) return false
+        return runCatching {
+            !a.isRecycled && !b.isRecycled && a.width == b.width && a.height == b.height && a.sameAs(b)
+        }.getOrDefault(false)
     }
 
     private fun updateSurfaceTint() {
-        if (lastSurfaceBlurActive == currentBlurActive && lastSurfaceAccentColor == accentColor) return
-        lastSurfaceBlurActive = currentBlurActive
-        lastSurfaceAccentColor = accentColor
         // Match the existing app material's 0.80 blur / 0.94 no-blur opacity values.
         // The original plugin's background blur layer itself is transparent and receives alpha
         // from CardView.setAlpha(); this app's window blur is behind the app-owned stack window.
@@ -481,21 +546,19 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         val baseSurface = Color.argb(surfaceAlpha, 9, 10, 13)
         val albumWash = Color.argb(26, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
         val surface = ColorUtils.compositeColors(albumWash, baseSurface)
-        background = roundedDrawable(26f, surface)
+        surfaceDrawable.setColor(surface)
+        if (background !== surfaceDrawable) background = surfaceDrawable
     }
 
     private fun bindRecommendations(images: List<Bitmap>) {
+        if (images.isEmpty() && recommendationStrip.visibility == View.GONE && recommendationRow.childCount == 0) return
+        recommendationRow.removeAllViews()
         if (images.isEmpty()) {
-            if (recommendationsAreEmpty) return
-            recommendationsAreEmpty = true
-            recommendationRow.removeAllViews()
             recommendationStrip.visibility = View.GONE
             return
         }
         val itemSize = (65f * resources.displayMetrics.density).toInt()
         val gap = (4f * resources.displayMetrics.density).toInt()
-        recommendationsAreEmpty = false
-        recommendationRow.removeAllViews()
         images.take(6).forEachIndexed { index, bitmap ->
             val image = ImageView(context).apply {
                 setImageBitmap(bitmap)
