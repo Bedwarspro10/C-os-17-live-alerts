@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -34,11 +35,12 @@ import com.livealerts.capsule.model.LiveAlert
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.tanh
 
 /**
  * The ColorOS-style stack: every visible alert is its own card, arranged vertically.
  *
- * - Each card has its own state; swiping one sideways only dismisses that card.
+ * - Each card has its own state; swiping one sideways only nudges it against a soft barrier (no dismiss).
  * - Swipe up on any card folds the whole stack back into the capsule.
  * - Cards slide/fade in and out and neighbours re-flow with springs (LazyColumn item animations).
  */
@@ -51,9 +53,16 @@ fun LiveAlertStack(
     handlers: CardHandlers,
     onCollapse: () -> Unit,
     onDismiss: (String) -> Unit,
-    onOpen: (LiveAlert) -> Unit
+    onOpen: (LiveAlert) -> Unit,
+    /**
+     * Fixed width of the overlay window (the widest card + its side margin). The window never changes width, so
+     * a media-only stack (narrower cards) does not resize it; [width] is the width of the cards themselves,
+     * centred inside it.
+     */
+    windowWidth: Dp = width
 ) {
     val show = visible && alerts.isNotEmpty()
+    val collapseOnOutsideTap by rememberUpdatedState(onCollapse)
 
     // Keep the stack composed while the Seedling card plays its own 400 ms collapse morph.
     // (This used to be AnimatedVisibility with fade + scale on top of the card's own scale/translate/fade.
@@ -82,6 +91,14 @@ fun LiveAlertStack(
     )
 
     val shown = alerts.take(CapsuleSpec.MaxStackCards)
+    // The window is wider than a lone media card. Taps on the empty gutters and between cards land here (cards
+    // consume their own taps first), so they fold the stack back into the capsule just like a tap outside the window.
+    Box(
+        modifier = Modifier
+            .width(windowWidth)
+            .pointerInput(Unit) { detectTapGestures(onTap = { collapseOnOutsideTap() }) },
+        contentAlignment = Alignment.TopCenter
+    ) {
     LazyColumn(
         modifier = Modifier.width(width),
         contentPadding = PaddingValues(
@@ -117,6 +134,7 @@ fun LiveAlertStack(
             }
         }
     }
+    }
 }
 
 /** Seedling card collapse morph (400 ms) plus a little slack; the stack must outlive it. */
@@ -136,7 +154,9 @@ private fun SwipeableCard(
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) 0.975f else 1f, CapsuleSpec.spatialFast(), label = "cardPress")
     val upPx = with(LocalDensity.current) { 36.dp.toPx() }
-    val dismiss by rememberUpdatedState(onDismiss)
+    // Sideways drags meet a soft barrier: the card follows the finger with growing resistance, never
+    // travels further than the window's side margin (so it is never clipped), and springs back on release. Swiping never dismisses the card.
+    val barrierPx = with(LocalDensity.current) { CapsuleSpec.StackSideInset.toPx() }
     val collapse by rememberUpdatedState(onCollapse)
     val tap by rememberUpdatedState(onTap)
 
@@ -145,8 +165,7 @@ private fun SwipeableCard(
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .graphicsLayer {
                 translationX = offsetX.value
-                alpha = (1f - abs(offsetX.value) / (widthPx * 0.85f)).coerceIn(0f, 1f)
-                scaleX = scale
+                                scaleX = scale
                 scaleY = scale
             }
             .pointerInput(Unit) {
@@ -157,29 +176,28 @@ private fun SwipeableCard(
             }
             .pointerInput(Unit) {
                 var totalY = 0f
+                var rawX = 0f
                 detectDragGestures(
-                    onDragStart = { totalY = 0f },
+                    onDragStart = { totalY = 0f; rawX = 0f },
                     onDragEnd = {
                         scope.launch {
                             val x = offsetX.value
-                            when {
-                                abs(x) > widthPx * 0.35f -> {
-                                    offsetX.animateTo(if (x > 0) widthPx else -widthPx, CapsuleSpec.effectsFast())
-                                    dismiss()
-                                }
-                                totalY < -upPx && abs(x) < widthPx * 0.15f -> {
-                                    offsetX.animateTo(0f, CapsuleSpec.spatial())
-                                    collapse()
-                                }
-                                else -> offsetX.animateTo(0f, CapsuleSpec.spatial())
+                            rawX = 0f
+                            if (totalY < -upPx && abs(x) < barrierPx * 0.5f) {
+                                offsetX.animateTo(0f, CapsuleSpec.spatial())
+                                collapse()
+                            } else {
+                                offsetX.animateTo(0f, CapsuleSpec.spatial())
                             }
                         }
                     },
-                    onDragCancel = { scope.launch { offsetX.animateTo(0f, CapsuleSpec.spatial()) } }
+                    onDragCancel = { rawX = 0f; scope.launch { offsetX.animateTo(0f, CapsuleSpec.spatial()) } }
                 ) { change, drag ->
                     change.consume()
                     totalY += drag.y
-                    scope.launch { offsetX.snapTo(offsetX.value + drag.x) }
+                    rawX += drag.x
+                    // tanh gives a smooth rubber-band that approaches, and never exceeds, the barrier.
+                    scope.launch { offsetX.snapTo(barrierPx * tanh(rawX / (barrierPx * 3f))) }
                 }
             }
     ) { content() }

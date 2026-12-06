@@ -87,6 +87,8 @@ fun ContourGlowBox(
     surface: Color,
     modifier: Modifier = Modifier,
     stroke: Dp = CapsuleSpec.GlowStroke,
+    /** True: the corner radius is always half of the current height, so it follows an animated pill size. */
+    fullyRounded: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val wheel: ImageBitmap = ImageBitmap.imageResource(R.drawable.scenario_capsule_light_wheel)
@@ -103,7 +105,10 @@ fun ContourGlowBox(
         }
     }
     val ringAlpha by animateFloatAsState(if (spinning) 1f else 0.28f, CapsuleSpec.effects(), label = "ringAlpha")
-    val innerShape = remember(cornerRadius, stroke) { RoundedCornerShape((cornerRadius - stroke).coerceAtLeast(0.dp)) }
+    val innerShape = remember(cornerRadius, stroke, fullyRounded) {
+        if (fullyRounded) RoundedCornerShape(percent = 50)
+        else RoundedCornerShape((cornerRadius - stroke).coerceAtLeast(0.dp))
+    }
 
     Box(
         modifier
@@ -117,7 +122,7 @@ fun ContourGlowBox(
             }
             .drawBehind {
                 val sw = stroke.toPx()
-                val cr = cornerRadius.toPx()
+                val cr = if (fullyRounded) size.height / 2f else cornerRadius.toPx()
                 if (!glowEnabled) {
                     drawRoundRect(Color.White.copy(alpha = 0.12f), cornerRadius = CornerRadius(cr))
                     return@drawBehind

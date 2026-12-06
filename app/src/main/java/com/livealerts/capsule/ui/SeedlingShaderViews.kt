@@ -1,5 +1,8 @@
 package com.livealerts.capsule.ui
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.BlendMode
 import android.graphics.Canvas
@@ -11,9 +14,12 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.LinearInterpolator
+import android.view.animation.PathInterpolator
 import com.livealerts.capsule.R
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.sin
 
 /**
  * App host for ColorOS SystemUI MultiLightDrawable (OEM f.java/g.java).
@@ -31,6 +37,122 @@ class MultiLightCardBackground @JvmOverloads constructor(
     private var pulseStart = 0L
     private var pulseActive = false
     private var radius = 2000f
+
+    // ---- interactive touch light (separate AGSL pass drawn over the OEM MultiLight output) ----
+    private var touchRuntime: RuntimeShader? = null
+    private val touchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        if (Build.VERSION.SDK_INT >= 29) blendMode = BlendMode.PLUS
+    }
+    private var touchX = 0f
+    private var touchY = 0f
+    private var touchActive = false
+    private var touchIntensity = 0f
+    private var touchAnimator: ValueAnimator? = null
+    private var bloomX = 0f
+    private var bloomY = 0f
+    private var bloomProgress = 0f
+    private var bloomActive = false
+    private var bloomAnimator: ValueAnimator? = null
+    private var scrubLevel = 0f
+    private var scrubAnimator: ValueAnimator? = null
+
+    /**
+     * SeekBar scrubbing boost. While true the touch aura (driven by [onTouchPoint] with the thumb position)
+     * grows wider and brighter; it eases back down when false. Part 1 touch/bloom behaviour is unchanged
+     * when this is never called.
+     */
+    fun setScrubGlow(active: Boolean) {
+        scrubAnimator?.cancel()
+        val target = if (active) 1f else 0f
+        if (scrubLevel == target) return
+        scrubAnimator = ValueAnimator.ofFloat(scrubLevel, target).apply {
+            duration = if (active) 140L else 380L
+            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+            addUpdateListener { scrubLevel = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    /**
+     * Spotlight under the finger. Call with active=true on ACTION_DOWN / ACTION_MOVE and active=false on
+     * ACTION_UP / ACTION_CANCEL. Coordinates are in this view's local pixels. Intensity fades 0->1 over
+     * 120 ms and 1->0 over 350 ms.
+     */
+    fun onTouchPoint(x: Float, y: Float, active: Boolean) {
+        touchX = x
+        touchY = y
+        if (active) {
+            if (!touchActive) {
+                touchActive = true
+                animateTouchIntensity(1f, 120L)
+            } else if (touchIntensity > 0f) {
+                invalidate()
+            }
+        } else if (touchActive) {
+            touchActive = false
+            animateTouchIntensity(0f, 350L)
+        }
+    }
+
+    /** Crisp circular light bloom centred on (x, y): 0 -> 1 -> 0 pulse over 280 ms. */
+    fun onTapBloom(x: Float, y: Float) {
+        bloomAnimator?.cancel()
+        bloomX = x
+        bloomY = y
+        bloomProgress = 0f
+        bloomActive = true
+        bloomAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 280L
+            interpolator = LinearInterpolator()
+            addUpdateListener { bloomProgress = it.animatedValue as Float; invalidate() }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (bloomAnimator === animation) {
+                        bloomActive = false
+                        bloomProgress = 0f
+                        invalidate()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun animateTouchIntensity(target: Float, durationMs: Long) {
+        touchAnimator?.cancel()
+        val from = touchIntensity
+        if (from == target) return
+        touchAnimator = ValueAnimator.ofFloat(from, target).apply {
+            duration = durationMs
+            interpolator = LinearInterpolator()
+            addUpdateListener { touchIntensity = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    private fun drawTouchLight(canvas: Canvas) {
+        val s = touchRuntime ?: return
+        val env = if (bloomActive) sin(Math.PI.toFloat() * bloomProgress) else 0f
+        if (touchIntensity <= 0.002f && env <= 0.002f) return
+        val eased = 1f - (1f - bloomProgress) * (1f - bloomProgress)
+        val bloomRadius = 84f * density * (0.35f + 0.65f * eased)
+        // Mostly white, lightly tinted by the artwork colour so the light reads as glass, not paint.
+        val r = 0.72f + 0.28f * Color.red(accent) / 255f
+        val g = 0.72f + 0.28f * Color.green(accent) / 255f
+        val b = 0.72f + 0.28f * Color.blue(accent) / 255f
+        runCatching {
+            s.setFloatUniform("u_touch", touchX, touchY)
+            s.setFloatUniform("u_intensity", touchIntensity.coerceIn(0f, 1f) * (1f + 0.6f * scrubLevel))
+            s.setFloatUniform("u_auraRadius", 96f * density * (1f + 0.35f * scrubLevel))
+            s.setFloatUniform("u_bloomCenter", bloomX, bloomY)
+            s.setFloatUniform("u_bloomEnv", env)
+            s.setFloatUniform("u_bloomRadius", bloomRadius)
+            s.setFloatUniform("u_color", r, g, b)
+            touchPaint.shader = s
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), touchPaint)
+        }
+        touchPaint.shader = null
+    }
 
     fun setArtworkColor(color: Int) {
         if (accent != color) { accent = color; updateUniforms(); invalidate() }
@@ -50,11 +172,20 @@ class MultiLightCardBackground @JvmOverloads constructor(
         super.onAttachedToWindow()
         if (Build.VERSION.SDK_INT >= 33) {
             runCatching { runtime = RuntimeShader(readSource()) }
+            runCatching { touchRuntime = RuntimeShader(TOUCH_AGSL) }
             updateUniforms()
         }
     }
 
-    override fun onDetachedFromWindow() { pulseActive = false; super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() {
+        pulseActive = false
+        touchAnimator?.cancel(); touchAnimator = null
+        bloomAnimator?.cancel(); bloomAnimator = null
+        scrubAnimator?.cancel(); scrubAnimator = null; scrubLevel = 0f
+        touchActive = false; touchIntensity = 0f
+        bloomActive = false; bloomProgress = 0f
+        super.onDetachedFromWindow()
+    }
 
     private fun readSource(): String {
         source?.let { return it }
@@ -128,15 +259,47 @@ class MultiLightCardBackground @JvmOverloads constructor(
                 val elapsed = if (pulseStart == 0L) 0L else (SystemClock.uptimeMillis() - pulseStart).coerceAtLeast(0L)
                 s.setFloatUniform("u_time", 1.25f + elapsed / 1000f)
                 paint.shader = s
+                // Additive: the OEM light only ever brightens the frosted glass underneath, so transparent areas
+                // of the shader leave the card's smoke-to-glass gradient (and the blur behind it) untouched.
+                paint.blendMode = BlendMode.SCREEN
                 canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
             }
             paint.shader = null
-        } else {
-            // RuntimeShader is API 33+. Do not fake the OEM light with a generic radial gradient.
-            val fallbackCorner = 26.6f * density
-            paint.color = Color.argb(0xE8, 9, 10, 15)
-            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), fallbackCorner, fallbackCorner, paint)
+            paint.blendMode = BlendMode.SRC_OVER
         }
+        // RuntimeShader is API 33+. Below that there is simply no light: no fake gradient and no opaque fill,
+        // the card's own glass drawable is what the user sees.
+        if (Build.VERSION.SDK_INT >= 33 && width > 0 && height > 0) drawTouchLight(canvas)
+    }
+
+    private companion object {
+        /**
+         * Touch light, additive over the OEM MultiLight pass (the card's rounded outline clips it).
+         * u_touch/u_intensity: soft radial aura. u_bloomCenter/u_bloomEnv/u_bloomRadius: crisp disc + rim.
+         */
+        const val TOUCH_AGSL = """
+            uniform float2 u_touch;
+            uniform float u_intensity;
+            uniform float u_auraRadius;
+            uniform float2 u_bloomCenter;
+            uniform float u_bloomEnv;
+            uniform float u_bloomRadius;
+            uniform float3 u_color;
+
+            half4 main(float2 p) {
+                float dt = length(p - u_touch) / max(u_auraRadius, 1.0);
+                float aura = exp(-dt * dt * 2.4) * (1.0 - smoothstep(1.0, 1.6, dt)) * u_intensity;
+
+                float r = max(u_bloomRadius, 2.0);
+                float db = length(p - u_bloomCenter);
+                float disc = 1.0 - smoothstep(r - 1.5, r, db);
+                float rim = smoothstep(r * 0.72, r - 1.5, db) * disc;
+                float bloom = u_bloomEnv * (0.20 * disc + 0.40 * rim);
+
+                float a = clamp(aura * 0.30 + bloom, 0.0, 1.0);
+                return half4(float4(u_color * a, a));
+            }
+        """
     }
 }
 
@@ -172,11 +335,86 @@ class SeedlingConicSeekBar @JvmOverloads constructor(context: Context, attrs: At
     private var alphaSpring: Spring<Alpha>? = null
     var onSeek: ((Long) -> Unit)? = null
 
+    /** Mirrors SeekBar.OnSeekBarChangeListener for the OEM DirectionAwareSeekBar port. */
+    interface OnScrubListener {
+        fun onStartTrackingTouch()
+        /** [progress]/[max] are in milliseconds; thumb fraction is progress.toFloat() / max. */
+        fun onProgressChanged(progress: Long, max: Long, fromUser: Boolean)
+        fun onStopTrackingTouch()
+    }
+    var onScrubListener: OnScrubListener? = null
+
+    // ---- scrub glow boost (0..1) ----
+    private var scrubGain = 0f
+    private var scrubAnimator: ValueAnimator? = null
+
+    // ---- track-switch light wave (second RuntimeShader instance so both passes keep their own uniforms) ----
+    private var waveRuntime: RuntimeShader? = null
+    private var waveProgress = 0f
+    private var waveActive = false
+    private var waveForward = true
+    private var waveAnimator: ValueAnimator? = null
+
+    private fun animateScrubGain(target: Float, durationMs: Long) {
+        scrubAnimator?.cancel()
+        if (scrubGain == target) return
+        scrubAnimator = ValueAnimator.ofFloat(scrubGain, target).apply {
+            duration = durationMs
+            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+            addUpdateListener { scrubGain = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    /**
+     * Horizontal light-wave sweep across the progress track: 0 -> 1 over 500 ms. Forward (Next) sweeps in the
+     * reading direction, backward (Previous) sweeps the opposite way with the cone trail mirrored.
+     */
+    fun startLightWave(forward: Boolean) {
+        if (Build.VERSION.SDK_INT < 33 || waveRuntime == null) return
+        waveAnimator?.cancel()
+        waveForward = forward
+        waveProgress = 0f
+        waveActive = true
+        waveAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 500L
+            interpolator = PathInterpolator(0.33f, 0f, 0.67f, 1f)
+            addUpdateListener { waveProgress = it.animatedValue as Float; invalidate() }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (waveAnimator === animation) {
+                        waveActive = false
+                        waveProgress = 0f
+                        invalidate()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun beginScrub() {
+        animateScrubGain(1f, 140L)
+        onScrubListener?.onStartTrackingTouch()
+    }
+
+    private fun endScrub() {
+        animateScrubGain(0f, 380L)
+        onScrubListener?.onStopTrackingTouch()
+    }
+
+    private fun notifyUserProgress() {
+        onScrubListener?.onProgressChanged(position, duration, true)
+    }
+
     fun setArtworkColor(color: Int) { accent = color; progressPaint.color = color; invalidate() }
     fun setTrackPosition(positionMs: Long, durationMs: Long, seekable: Boolean) {
         position = positionMs.coerceAtLeast(0L); duration = durationMs.coerceAtLeast(0L)
         canSeek = seekable && duration > 0L
-        if (!dragging) transition(if (playing && duration > 0L) Mode.PLAYING else Mode.OFF)
+        if (!dragging) {
+            transition(if (playing && duration > 0L) Mode.PLAYING else Mode.OFF)
+            onScrubListener?.onProgressChanged(position, duration, false)
+        }
         invalidate()
     }
     fun setPlaybackState(isPlaying: Boolean) {
@@ -187,9 +425,18 @@ class SeedlingConicSeekBar @JvmOverloads constructor(context: Context, attrs: At
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (Build.VERSION.SDK_INT >= 33) runCatching { runtime = RuntimeShader(readShader()) }
+        if (Build.VERSION.SDK_INT >= 33) {
+            runCatching { runtime = RuntimeShader(readShader()) }
+            runCatching { waveRuntime = RuntimeShader(readShader()) }
+        }
         transition(if (playing && duration > 0L) Mode.PLAYING else Mode.OFF)
     }
+    override fun onDetachedFromWindow() {
+        scrubAnimator?.cancel(); scrubAnimator = null; scrubGain = 0f
+        waveAnimator?.cancel(); waveAnimator = null; waveActive = false; waveProgress = 0f
+        super.onDetachedFromWindow()
+    }
+
     private fun readShader(): String {
         shaderSource?.let { return it }
         return resources.openRawResource(R.raw.seedling_progress_conic).bufferedReader().use { it.readText() }.also { shaderSource = it }
@@ -241,8 +488,10 @@ class SeedlingConicSeekBar @JvmOverloads constructor(context: Context, attrs: At
         postInvalidateOnAnimation()
     }
 
-    private fun applyShader(process: Float, trackWidth: Float, h: Float, falloff: Float, shapeNow: Shape, alphaNow: Alpha) {
-        val s=runtime ?: return
+    private fun applyShader(
+        s: RuntimeShader, process: Float, trackWidth: Float, h: Float, falloff: Float,
+        shapeNow: Shape, alphaNow: Alpha, rtlFlag: Float, gain: Float, spread: Float, coneBoost: Float
+    ) {
         val r=Color.red(accent).toFloat(); val g=Color.green(accent).toFloat(); val b=Color.blue(accent).toFloat()
         s.setFloatUniform("u_resolution",trackWidth+600f,450f)
         s.setFloatUniform("u_startColor",r,g,b); s.setFloatUniform("u_endColor",r,g,b)
@@ -250,9 +499,35 @@ class SeedlingConicSeekBar @JvmOverloads constructor(context: Context, attrs: At
         // Wg(7) overrides C0394n7 defaults: [density=3, alpha=1, anti=2, threshold=0.2].
         // It also sets spotRadius=500 and w0=0.008; C0366m7 animates the remaining uniforms.
         s.setFloatUniform("u_basicParams",3f,1f,2f,0.2f)
-        s.setFloatUniform("u_alphaParams",alphaNow.a1,alphaNow.a2,shapeNow.w0,500f)
-        s.setFloatUniform("u_coneParams",shapeNow.cone,shapeNow.cone2,2f,1f)
-        s.setFloatUniform("u_miscParams",1f,if(layoutDirection==LAYOUT_DIRECTION_RTL)1f else 0f,0f,0f)
+        s.setFloatUniform("u_alphaParams",alphaNow.a1*gain,alphaNow.a2*gain,shapeNow.w0*spread,500f)
+        s.setFloatUniform("u_coneParams",shapeNow.cone+coneBoost,shapeNow.cone2+coneBoost,2f,1f)
+        s.setFloatUniform("u_miscParams",1f,rtlFlag,0f,0f)
+    }
+
+    /** Smooth ramp-in of the glow height near the left edge (matches the OEM behaviour). */
+    private fun edgeMultiplier(process: Float): Float {
+        if(process>0.2f) return 1f
+        val v=(process/0.21f).coerceIn(0f,1f); var x=0.5f
+        repeat(8) { val smooth=x*x*(3f-2f*x); val deriv=abs(6f*x-6f*x*x).coerceAtLeast(1e-6f); x=(x-(smooth-v)/deriv).coerceIn(0f,1f) }
+        return x*x*(3f-2f*x)
+    }
+
+    private fun drawWave(canvas: Canvas, cy: Float) {
+        val s=waveRuntime ?: return
+        val env=sin(Math.PI.toFloat()*waveProgress)
+        if(env<=0.002f) return
+        val rtl=layoutDirection==LAYOUT_DIRECTION_RTL
+        // Logical "forward" moves left->right in LTR and right->left in RTL.
+        val movesRight = waveForward != rtl
+        val process = if(movesRight) waveProgress else 1f-waveProgress
+        val rtlFlag = if(movesRight) 0f else 1f   // mirrors the cone trail behind the moving spot
+        val m=edgeMultiplier(process)
+        val shape=Shape(0.7f,0.8f,0.22f,0.22f,0.010f)
+        applyShader(s,process,width.toFloat(),shape.h*m,shape.falloff*m,shape,Alpha(1f,0.6f),rtlFlag,env*1.4f,1f,0f)
+        val save=canvas.save(); canvas.translate(-300f,cy-225f)
+        effectPaint.shader=s
+        canvas.drawRect(0f,0f,width+600f,450f,effectPaint)
+        effectPaint.shader=null; canvas.restoreToCount(save)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -271,19 +546,20 @@ class SeedlingConicSeekBar @JvmOverloads constructor(context: Context, attrs: At
         }
         // No separate white gradient segment is painted here: the OEM C0366m7/C0394n7
         // RuntimeShader itself produces the glowing leading edge over the normal COUI fill.
-        if(Build.VERSION.SDK_INT>=33 && runtime!=null && duration>0L) {
+        val rt=runtime
+        if(Build.VERSION.SDK_INT>=33 && rt!=null && duration>0L) {
             val process=if(rtl)1f-fraction else fraction
-            val multiplier=if(process>0.2f)1f else {
-                val v=(process/0.21f).coerceIn(0f,1f); var x=0.5f
-                repeat(8) { val smooth=x*x*(3f-2f*x); val deriv=abs(6f*x-6f*x*x).coerceAtLeast(1e-6f); x=(x-(smooth-v)/deriv).coerceIn(0f,1f) }
-                x*x*(3f-2f*x)
-            }
-            applyShader(process,width.toFloat(),sh.h*multiplier,sh.falloff*multiplier,sh,al)
+            val multiplier=edgeMultiplier(process)
+            val g=scrubGain
+            // Scrubbing boost around the thumb: taller, wider and brighter glow, eased in/out by scrubGain.
+            applyShader(rt,process,width.toFloat(),(sh.h+0.45f*g)*multiplier,sh.falloff*multiplier,sh,al,
+                if(rtl)1f else 0f,1f+2.2f*g,1f+0.9f*g,0.10f*g)
             val save=canvas.save(); canvas.translate(-300f,cy-225f)
-            effectPaint.shader=runtime
+            effectPaint.shader=rt
             canvas.drawRect(0f,0f,width+600f,450f,effectPaint)
             effectPaint.shader=null; canvas.restoreToCount(save)
         }
+        if(Build.VERSION.SDK_INT>=33 && waveActive) drawWave(canvas,cy)
         if(shapeSpring!=null || alphaSpring!=null) postInvalidateOnAnimation()
     }
 
@@ -295,12 +571,14 @@ class SeedlingConicSeekBar @JvmOverloads constructor(context: Context, attrs: At
                 val dx=event.x-downX; val dy=event.y-height*0.5f
                 if(!dragging && abs(dx)>abs(dy) && abs(dx)>3f*density) {
                     dragging=true; transition(Mode.DRAGGING); parent?.requestDisallowInterceptTouchEvent(true)
+                    beginScrub()
                 }
                 if(dragging) {
                     lastX=event.x
                     val physicalFraction=(event.x/width).coerceIn(0f,1f)
                     val logicalFraction=if(layoutDirection==LAYOUT_DIRECTION_RTL) 1f-physicalFraction else physicalFraction
                     position=(duration*logicalFraction).toLong()
+                    notifyUserProgress()
                     invalidate()
                 }
                 return true
@@ -311,17 +589,24 @@ class SeedlingConicSeekBar @JvmOverloads constructor(context: Context, attrs: At
                     val logicalFraction=if(layoutDirection==LAYOUT_DIRECTION_RTL) 1f-physicalFraction else physicalFraction
                     onSeek?.invoke((duration*logicalFraction).toLong())
                     parent?.requestDisallowInterceptTouchEvent(false); dragging=false; transition(if(playing)Mode.PLAYING else Mode.OFF)
+                    endScrub()
                 } else {
                     val dx=event.x-downX; val dy=event.y-height*0.5f
                     if(abs(dx)<=8f*density && abs(dy)<=8f*density) {
                         val physicalFraction=(event.x/width).coerceIn(0f,1f)
                         val logicalFraction=if(layoutDirection==LAYOUT_DIRECTION_RTL) 1f-physicalFraction else physicalFraction
-                        val target=(duration*logicalFraction).toLong(); position=target; onSeek?.invoke(target); invalidate()
+                        val target=(duration*logicalFraction).toLong(); position=target
+                        beginScrub(); notifyUserProgress(); onSeek?.invoke(target); endScrub(); invalidate()
                     }
                 }
                 performClick(); return true
             }
-            MotionEvent.ACTION_CANCEL -> { dragging=false; parent?.requestDisallowInterceptTouchEvent(false); transition(if(playing)Mode.PLAYING else Mode.OFF); return true }
+            MotionEvent.ACTION_CANCEL -> {
+                val wasDragging=dragging
+                dragging=false; parent?.requestDisallowInterceptTouchEvent(false); transition(if(playing)Mode.PLAYING else Mode.OFF)
+                if(wasDragging) endScrub()
+                return true
+            }
         }
         return true
     }

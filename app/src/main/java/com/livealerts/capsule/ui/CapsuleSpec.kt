@@ -26,6 +26,24 @@ object CapsuleSpec {
     val EarMargin = 4.dp               // capsule_ear_margin
     val CompactSlot = 52.dp            // ASSUMED: per-side content slot beside the camera hole
 
+    // --- capsule overlay window (fixed bounds; the pill morphs inside it, the window never animates) ---
+    val BadgeGap = 6.dp                // gap between the pill and the round secondary badge
+    val WindowMarginH = 6.dp           // transparent safety margin around the pill (glow ring, spring settle)
+    val WindowMarginV = 4.dp
+    val CapsuleWindowHeight: Dp get() = CompactHeight + WindowMarginV * 2
+    const val WindowShrinkDelayMs = 450L // window shrinks only after the badge exit animation has finished
+
+    /** Window width for a pill of [compactWidth]; the badge slot is only reserved while a badge exists. */
+    fun capsuleWindowWidth(compactWidth: Dp, hasBadge: Boolean): Dp =
+        compactWidth + (if (hasBadge) (CompactHeight + BadgeGap) * 2 else 0.dp) + WindowMarginH * 2
+
+    // --- capsule morph: width / height / corner radius follow one critically damped spring ---
+    const val MorphDamping = 1.0f            // critically damped: no overshoot, no wobble
+    const val MorphStiffness = 600f
+    const val MorphFastStiffness = 1400f
+    const val SeedHeightFraction = 0.7f      // folded pill height as a fraction of CompactHeight
+    const val ReturnLeadMs = 120L            // pill starts returning this long before the card collapse ends
+
     // --- capsule item (lock-screen/expanded) : capsule_item_* ---
     val ItemRadius = 24.dp             // capsule_item_radius
     val ItemHeight = 48.dp             // capsule_item_height
@@ -86,6 +104,8 @@ object CapsuleSpec {
     fun <T> effects(): FiniteAnimationSpec<T> = spring(EffectsDamping, EffectsStiffness)
     fun <T> effectsFast(): FiniteAnimationSpec<T> = spring(EffectsDamping, EffectsFastStiffness)
     fun sizeSpatial(): FiniteAnimationSpec<IntSize> = spring(SpatialDamping, SpatialStiffness)
+    fun <T> morph(): FiniteAnimationSpec<T> = spring(MorphDamping, MorphStiffness)
+    fun <T> morphFast(): FiniteAnimationSpec<T> = spring(MorphDamping, MorphFastStiffness)
 
     val Surface = Color(0xFF0B0B0D)
     val CallGreen = Color(0xFF00BD13) // capsule_stat_highlight_call.xml
@@ -97,4 +117,10 @@ data class CapsuleLayout(
     /** User calibration: extra width added to each side slot. */
     val extraWidth: Dp,
     val screenWidth: Dp
-)
+) {
+    /** Per-side content slot beside the camera hole. */
+    val slot: Dp get() = CapsuleSpec.CompactSlot + extraWidth
+
+    /** Full width of the compact pill. */
+    val compactWidth: Dp get() = cutoutWidth + slot * 2
+}

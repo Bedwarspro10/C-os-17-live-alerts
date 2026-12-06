@@ -12,9 +12,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.SystemClock
 import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
@@ -31,6 +35,7 @@ import com.livealerts.capsule.R
 import com.livealerts.capsule.model.LiveAlert
 import com.livealerts.capsule.model.MediaAction
 import com.livealerts.capsule.model.MediaInfo
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -75,6 +80,17 @@ class SeedlingMediaCardView @JvmOverloads constructor(
     private var boundAlert: LiveAlert? = null
     private var boundHandlers: CardHandlers? = null
 
+    // SeekBar scrubbing -> background light
+    private var scrubbing = false
+    private var scrubLightX = 0f
+    private var scrubLightY = 0f
+
+    // Track-switch 3D flip
+    private var flipAnimator: ObjectAnimator? = null
+    private var lastFlipAt = 0L
+    private var lastTrackKey: String? = null
+    private var lastTrackAlertId: String? = null
+
     // What the last full bind() applied. bind() runs on every 250 ms position tick, so these let it
     // skip re-applying artwork, text, drawables and listeners when nothing but the position changed.
     private var staticAlert: LiveAlert? = null
@@ -85,11 +101,10 @@ class SeedlingMediaCardView @JvmOverloads constructor(
     private var artSet = false
     private var iconSet = false
 
-    // One surface drawable that is recoloured in place, instead of a new GradientDrawable per frame.
-    private val surfaceDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = 26f * resources.displayMetrics.density
-    }
+    // Frosted-glass background (smoke at the top -> translucent glass at the bottom) and a 1dp specular rim drawn
+    // over the children. Both are updated in place instead of creating a new drawable per frame.
+    private val glassDrawable = FrostedGlassDrawable(resources.displayMetrics.density, 26.6f)
+    private val rimDrawable = GlassRimDrawable(resources.displayMetrics.density, 26.6f)
 
     init {
         LayoutInflater.from(context).inflate(R.layout.seedling_media_card_port, this, true)
@@ -117,6 +132,8 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         recommendationRow = findViewById(R.id.recommend_row)
         cardContent = findViewById(R.id.seedling_media_card_content)
         foregroundOverlay = findViewById(R.id.seedling_foreground_overlay)
+        // Natural perspective for the rotationY track-switch flip without clipping the card.
+        cameraDistance = 8000f * resources.displayMetrics.density
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
@@ -124,10 +141,33 @@ class SeedlingMediaCardView @JvmOverloads constructor(
             }
         }
 
+        background = glassDrawable
+        foreground = rimDrawable
+
         art.background = roundedDrawable(10f, Color.TRANSPARENT)
         art.clipToOutline = true
         appIcon.background = roundedDrawable(6f, Color.TRANSPARENT)
         appIcon.clipToOutline = true
+        seek.onScrubListener = object : SeedlingConicSeekBar.OnScrubListener {
+            override fun onStartTrackingTouch() {
+                scrubbing = true
+                bgLight.setScrubGlow(true)
+            }
+
+            override fun onProgressChanged(progress: Long, max: Long, fromUser: Boolean) {
+                if (!fromUser || !scrubbing || max <= 0L) return
+                val fraction = (progress.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+                updateScrubLight(fraction)
+                bgLight.onTouchPoint(scrubLightX, scrubLightY, true)
+            }
+
+            override fun onStopTrackingTouch() {
+                if (!scrubbing) return
+                scrubbing = false
+                bgLight.setScrubGlow(false)
+                bgLight.onTouchPoint(scrubLightX, scrubLightY, false)
+            }
+        }
         seek.onSeek = seekCallback@ { millis ->
             val a = boundAlert ?: return@seekCallback
             val total = a.media?.durationMs ?: 0L
@@ -162,6 +202,77 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         bgLight.measure(exactWidth, exactHeight)
         foregroundOverlay.measure(exactWidth, exactHeight)
         setMeasuredDimension(measuredWidth, measuredHeight)
+    }
+
+    private var lightDownX = 0f
+    private var lightDownY = 0f
+    private var lightTracking = false
+    private val lightTapSlop: Float by lazy { ViewConfiguration.get(context).scaledTouchSlop.toFloat() }
+
+    /**
+     * Forwards every touch to the background light without intercepting: the event always continues to
+     * super, so buttons, the seek bar and the Compose gesture parent behave exactly as before.
+     */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        forwardTouchToLight(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun forwardTouchToLight(ev: MotionEvent) {
+        if (childCount == 0) return
+        val x = ev.x - bgLight.left
+        val y = ev.y - bgLight.top
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                lightDownX = ev.x
+                lightDownY = ev.y
+                lightTracking = true
+                bgLight.onTouchPoint(x, y, true)
+            }
+            // While scrubbing, the seek bar drives the light from the thumb position instead of the raw finger.
+            MotionEvent.ACTION_MOVE -> if (lightTracking && !scrubbing) bgLight.onTouchPoint(x, y, true)
+            MotionEvent.ACTION_UP -> if (lightTracking) {
+                lightTracking = false
+                val isTap = hypot(ev.x - lightDownX, ev.y - lightDownY) <= lightTapSlop
+                if (isTap) bgLight.onTapBloom(x, y)
+                bgLight.onTouchPoint(x, y, false)
+            }
+            MotionEvent.ACTION_CANCEL -> if (lightTracking) {
+                lightTracking = false
+                bgLight.onTouchPoint(x, y, false)
+            }
+        }
+    }
+
+    /** Thumb centre in bgLight-local pixels for a logical progress fraction (RTL aware). */
+    private fun updateScrubLight(fraction: Float) {
+        val rect = Rect(0, 0, seek.width, seek.height)
+        runCatching { offsetDescendantRectToMyCoords(seek, rect) }
+        val rtl = seek.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val physical = if (rtl) 1f - fraction else fraction
+        scrubLightX = rect.left + seek.width * physical - bgLight.left
+        scrubLightY = rect.top + seek.height * 0.5f - bgLight.top
+    }
+
+    /**
+     * Next/Previous: Y-axis tilt 0 -> -8 -> 0 (Next) or 0 -> 8 -> 0 (Previous) over 380 ms,
+     * synchronised with the 500 ms horizontal light wave on the progress shader.
+     */
+    private fun triggerTrackSwitch(forward: Boolean) {
+        lastFlipAt = SystemClock.uptimeMillis()
+        flipAnimator?.cancel()
+        val peak = if (forward) -8f else 8f
+        flipAnimator = ObjectAnimator.ofFloat(this, View.ROTATION_Y, rotationY, peak, 0f).apply {
+            duration = 380L
+            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (flipAnimator === animation) rotationY = 0f
+                }
+            })
+            start()
+        }
+        seek.startLightWave(forward)
     }
 
     fun bind(
@@ -250,6 +361,16 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         setTextIfChanged(artist, alert.subtitle.ifBlank { alert.appLabel })
         title.isSelected = true
         artist.isSelected = true
+        // A track change that did not come from our own Next/Previous buttons (notification, headset,
+        // auto-advance) still gets the flip + light wave.
+        val trackKey = alert.title.toString() + "\u0000" + alert.subtitle.toString()
+        if (lastTrackKey != null && lastTrackKey != trackKey && lastTrackAlertId == alert.id &&
+            SystemClock.uptimeMillis() - lastFlipAt > 1500L
+        ) {
+            triggerTrackSwitch(true)
+        }
+        lastTrackKey = trackKey
+        lastTrackAlertId = alert.id
         setTextIfChanged(duration, if (media.durationMs > 0L) formatClock(media.durationMs / 1000L) else "--:--")
         seek.setTrackPosition(positionMs, media.durationMs, media.seekEnabled)
         seek.setPlaybackState(media.isPlaying)
@@ -269,8 +390,8 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         bindRecommendations(emptyList())
 
         // `CardBackgroundView` used ViewRootManager blur(radius = 100 or 540 * alpha).
-        // The actual blur is provided by the app-owned stack window's FLAG_BLUR_BEHIND.
-        // This parameter only controls the card's opaque fallback tint if Android blur is unavailable.
+        // The actual blur is provided by the card-sized blur window owned by CapsuleWindowHost.
+        // This parameter only picks the glass gradient: translucent over real blur, denser without it.
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         val custom = media.customActions.firstOrNull()
@@ -313,6 +434,7 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         prev.setImageResource(if (media.canPrev) R.drawable.seedling_previous_dark else R.drawable.seedling_previous_dark_disable)
         prev.setOnClickListener {
             playAnimation(prevAnim, R.raw.seedling_previous_anim, prev)
+            triggerTrackSwitch(false)
             handlers.onMedia(alert.id, MediaAction.PREVIOUS, 0f)
         }
 
@@ -328,6 +450,7 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         next.setImageResource(if (media.canNext) R.drawable.seedling_next_dark else R.drawable.seedling_next_dark_disable)
         next.setOnClickListener {
             playAnimation(nextAnim, R.raw.seedling_next_anim, next)
+            triggerTrackSwitch(true)
             handlers.onMedia(alert.id, MediaAction.NEXT, 0f)
         }
 
@@ -539,15 +662,9 @@ class SeedlingMediaCardView @JvmOverloads constructor(
     }
 
     private fun updateSurfaceTint() {
-        // Match the existing app material's 0.80 blur / 0.94 no-blur opacity values.
-        // The original plugin's background blur layer itself is transparent and receives alpha
-        // from CardView.setAlpha(); this app's window blur is behind the app-owned stack window.
-        val surfaceAlpha = if (currentBlurActive) 204 else 240
-        val baseSurface = Color.argb(surfaceAlpha, 9, 10, 13)
-        val albumWash = Color.argb(26, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-        val surface = ColorUtils.compositeColors(albumWash, baseSurface)
-        surfaceDrawable.setColor(surface)
-        if (background !== surfaceDrawable) background = surfaceDrawable
+        glassDrawable.update(currentBlurActive, accentColor)
+        if (background !== glassDrawable) background = glassDrawable
+        if (foreground !== rimDrawable) foreground = rimDrawable
     }
 
     private fun bindRecommendations(images: List<Bitmap>) {
@@ -606,6 +723,10 @@ class SeedlingMediaCardView @JvmOverloads constructor(
         colorAnimator = null
         morphAnimator?.cancel()
         morphAnimator = null
+        flipAnimator?.cancel()
+        flipAnimator = null
+        rotationY = 0f
+        scrubbing = false
         super.onDetachedFromWindow()
     }
 
