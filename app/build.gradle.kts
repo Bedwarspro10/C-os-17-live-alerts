@@ -71,5 +71,6 @@ dependencies {
     implementation("com.airbnb.android:lottie-compose:6.6.7")
     implementation("com.airbnb.android:lottie:6.6.7")
     implementation("androidx.palette:palette-ktx:1.0.0")
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 }
