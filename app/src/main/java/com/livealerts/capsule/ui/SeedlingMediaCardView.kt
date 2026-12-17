@@ -413,7 +413,7 @@ class SeedlingMediaCardView private constructor(
         // `CardBackgroundView` used ViewRootManager blur(radius = 100 or 540 * alpha).
         // The actual blur is provided by the card-sized blur window owned by CapsuleWindowHost.
         // This parameter only picks the glass gradient: translucent over real blur, denser without it.
-        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        setLayerType(View.LAYER_TYPE_NONE, null) // backdrop blur cannot live inside an offscreen layer
 
         val custom = media.customActions.firstOrNull()
         val secondaryCustom = media.customActions.getOrNull(1)
@@ -739,7 +739,18 @@ class SeedlingMediaCardView private constructor(
         }.getOrDefault(Color.WHITE)
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (currentBlurActive) {
+            val d = resources.displayMetrics.density
+            glassDrawable.setBackdropBlur(
+                com.livealerts.capsule.util.BackdropBlur.create(this, (23f * d).toInt(), 26.6f * d)
+            )
+        }
+    }
+
     override fun onDetachedFromWindow() {
+        glassDrawable.setBackdropBlur(null)
         colorAnimator?.cancel()
         colorAnimator = null
         morphAnimator?.cancel()

@@ -10,6 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -47,6 +50,8 @@ fun GlassSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
+    val hostView = LocalView.current
+    val blurHolder = remember { arrayOfNulls<android.graphics.drawable.Drawable>(1) }
     Box(
         modifier
             .shadow(10.dp, shape, clip = false, ambientColor = Color.Black, spotColor = tint.copy(alpha = 0.55f))
@@ -91,6 +96,14 @@ fun GlassSurface(
                 val sw = 1.dp.toPx()
 
                 onDrawWithContent {
+                    if (blurActive) {
+                        val b = blurHolder[0] ?: com.livealerts.capsule.util.BackdropBlur
+                            .create(hostView, 23.dp.roundToPx(), cr)?.also { blurHolder[0] = it }
+                        b?.let { d ->
+                            d.setBounds(0, 0, w.toInt(), h.toInt())
+                            drawIntoCanvas { c -> d.draw(c.nativeCanvas) }
+                        }
+                    }
                     drawRect(base)
                     drawRect(wash1)
                     drawRect(wash2)

@@ -30,6 +30,9 @@ class FrostedGlassDrawable(
     private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private var blurActive: Boolean = true
+    private var backdropBlur: Drawable? = null
+
+    fun setBackdropBlur(d: Drawable?) { backdropBlur = d; invalidateSelf() }
     private var accentColor: Int = Color.TRANSPARENT
 
     fun update(blurActive: Boolean, accentColor: Int) {
@@ -94,6 +97,7 @@ class FrostedGlassDrawable(
         val save = canvas.save()
         canvas.clipPath(roundRectPath)
 
+        backdropBlur?.let { it.setBounds(bounds.left, bounds.top, bounds.right, bounds.bottom); it.draw(canvas) }
         canvas.drawRect(boundsRect, basePaint)
         if (accentPaint.shader != null) {
             canvas.drawRect(boundsRect, accentPaint)
