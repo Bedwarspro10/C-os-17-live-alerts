@@ -7,6 +7,7 @@ import com.livealerts.capsule.util.AppInfo
 class CapsuleApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        com.livealerts.capsule.util.BackdropBlur.init()
         SettingsStore.init(this)
         AppInfo.init(this)
     }
