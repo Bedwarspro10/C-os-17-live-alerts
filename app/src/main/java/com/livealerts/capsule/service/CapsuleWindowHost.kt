@@ -85,7 +85,7 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
     private var capsuleShrinkJob: Job? = null
     private var capsuleShrinkTarget = -1
 
-    private val blurListener = Consumer<Boolean> { enabled -> blurEnabled.value = enabled }
+    private val blurListener = Consumer<Boolean> { enabled -> blurEnabled.value = enabled && com.livealerts.capsule.util.BackdropBlur.supported }
 
     private val baseFlags =
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -356,7 +356,9 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
         blurParams.height = (stackH - 2f * topInset).roundToInt().coerceAtLeast(1)
 
         val radius = (CapsuleSpec.BlurRadius.value * d * blurFraction).roundToInt()
-        val on = SettingsStore.state.value.blur && blurEnabled.value && radius > 0 && stackW > 0 && stackH > 0
+        // Window-level blur-behind is gone on purpose: it blurred the whole screen. Blur is now drawn per card
+        // (see BackdropBlur / FrostedGlassDrawable / GlassSurface), clipped to the card shape.
+        val on = false
         if (on) {
             blurParams.flags = blurParams.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
             blurParams.blurBehindRadius = radius
@@ -376,7 +378,8 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
         ).any { pm.resolveActivity(it, 0) != null }
     }
 
-    private fun readBlurEnabled(): Boolean = runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
+    private fun readBlurEnabled(): Boolean =
+        com.livealerts.capsule.util.BackdropBlur.supported && runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
 
     // ---------------------------------------------------------------- cutout
 
