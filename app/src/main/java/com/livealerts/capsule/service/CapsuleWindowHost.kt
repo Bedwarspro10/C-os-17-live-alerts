@@ -225,13 +225,14 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
         cutout.value = readCutout(null)
     }
 
-    private fun newComposeView(content: @Composable () -> Unit) = ComposeView(context).apply {
-        setViewTreeLifecycleOwner(owner)
-        setViewTreeSavedStateRegistryOwner(owner)
-        setViewTreeViewModelStoreOwner(owner)
-        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-        setContent(content)
-    }
+    private fun newComposeView(content: @Composable () -> Unit) =
+        ComposeView(androidx.appcompat.view.ContextThemeWrapper(context, com.livealerts.capsule.R.style.Theme_LiveAlerts)).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent(content)
+        }
 
     // ---------------------------------------------------------------- window params
 

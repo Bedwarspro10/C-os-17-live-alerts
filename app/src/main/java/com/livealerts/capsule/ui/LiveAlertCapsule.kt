@@ -212,7 +212,7 @@ fun LiveAlertCapsule(
                 Spacer(Modifier.width(gap))
                 // The badge slot is always reserved, so a badge appearing/disappearing never shifts the pill.
                 Box(Modifier.size(badgeSize)) {
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = secondary != null,
                         enter = fadeIn(CapsuleSpec.effects()) + scaleIn(CapsuleSpec.morph(), initialScale = 0.6f),
                         exit = fadeOut(CapsuleSpec.effectsFast()) + scaleOut(CapsuleSpec.morphFast(), targetScale = 0.6f)

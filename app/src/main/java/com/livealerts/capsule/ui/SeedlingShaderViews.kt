@@ -222,9 +222,9 @@ class MultiLightCardBackground @JvmOverloads constructor(
         )
         runCatching {
             s.setIntUniform("u_cornerType", 2)
-            s.setFloatUniform("u_commonArray", *common)
-            s.setFloatUniform("u_shadow", 1f); s.setFloatUniform("u_shadowArray", *shadow)
-            s.setFloatUniform("u_edge", 1f); s.setFloatUniform("u_edgeArray", *edge)
+            s.setFloatUniform("u_commonArray", common)
+            s.setFloatUniform("u_shadow", 1f); s.setFloatUniform("u_shadowArray", shadow)
+            s.setFloatUniform("u_edge", 1f); s.setFloatUniform("u_edgeArray", edge)
             s.setFloatUniform("u_circle", if (pulseActive) 1f else 0f)
             updateCircle()
         }
@@ -236,7 +236,7 @@ class MultiLightCardBackground @JvmOverloads constructor(
             38f * density - width * 0.5f, 38f * density - height * 0.5f,
             0.6f, 1000f, 0.5f, 1f, 1f, 1f, 0.1f, -1f, 700f, 0f, radius, 50f
         )
-        s.setFloatUniform("u_circleArray", *circle)
+        s.setFloatUniform("u_circleArray", circle)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); updateUniforms() }

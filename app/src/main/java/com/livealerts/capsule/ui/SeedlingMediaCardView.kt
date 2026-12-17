@@ -30,6 +30,8 @@ import android.widget.TextView
 import androidx.palette.graphics.Palette
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.doOnLayout
+import androidx.appcompat.view.ContextThemeWrapper
+import android.util.AttributeSet
 import com.airbnb.lottie.LottieAnimationView
 import com.livealerts.capsule.R
 import com.livealerts.capsule.model.LiveAlert
@@ -43,9 +45,28 @@ import kotlin.math.min
  * Android-view host for the adapted OEM `media_card_section.xml` layout.
  * OEM-private view classes are replaced by platform views and the two app-owned AGSL hosts.
  */
-class SeedlingMediaCardView @JvmOverloads constructor(
-    context: Context
-) : FrameLayout(context) {
+class SeedlingMediaCardView private constructor(
+    context: Context,
+    attrs: AttributeSet?,
+    defStyleAttr: Int,
+    @Suppress("UNUSED_PARAMETER") marker: Boolean
+) : FrameLayout(context, attrs, defStyleAttr) {
+
+    @JvmOverloads
+    constructor(
+        context: Context,
+        attrs: AttributeSet? = null,
+        defStyleAttr: Int = 0
+    ) : this(wrapTheme(context), attrs, defStyleAttr, true)
+
+    companion object {
+        fun wrapTheme(context: Context): Context {
+            val a = context.obtainStyledAttributes(androidx.appcompat.R.styleable.AppCompatTheme)
+            val hasAppCompat = a.hasValue(androidx.appcompat.R.styleable.AppCompatTheme_windowActionBar)
+            a.recycle()
+            return if (hasAppCompat) context else ContextThemeWrapper(context, R.style.Theme_LiveAlerts)
+        }
+    }
     private val bgLight: MultiLightCardBackground
     private val art: ImageView
     private val appIcon: ImageView

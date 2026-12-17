@@ -1,6 +1,9 @@
 <resources>
-    <style name="Theme.LiveAlerts" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.LiveAlerts" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
     </style>
 </resources>

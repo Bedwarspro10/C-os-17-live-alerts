@@ -14,6 +14,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.core.graphics.drawable.toBitmap
 import com.livealerts.capsule.data.AlertRepository
 import com.livealerts.capsule.data.SettingsStore
 import com.livealerts.capsule.data.MediaPolicy
@@ -211,7 +212,7 @@ class LiveNotificationListener : NotificationListenerService() {
         val res = runCatching { packageManager.getResourcesForApplication(c.packageName) }.getOrNull()
         return actions.map { a ->
             val icon = runCatching {
-                res?.getDrawable(a.icon, null)?.let { d -> androidx.core.graphics.drawable.toBitmap(d, 72, 72) }
+                res?.getDrawable(a.icon, null)?.toBitmap(72, 72)
             }.getOrNull()
             MediaCustomAction(a.action, a.name?.toString().orEmpty(), icon)
         }

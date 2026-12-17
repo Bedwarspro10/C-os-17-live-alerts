@@ -11,6 +11,7 @@
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/seedling_media_card_root"
+    android:theme="@style/Theme.LiveAlerts"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:clipChildren="false"
@@ -194,6 +195,7 @@
                     android:contentDescription="Additional media action" />
                 <com.airbnb.lottie.LottieAnimationView
                     android:id="@+id/btn_left_anim"
+                    android:theme="@style/Theme.LiveAlerts"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
                     android:layout_gravity="center"
@@ -224,6 +226,7 @@
                         android:contentDescription="Previous track" />
                     <com.airbnb.lottie.LottieAnimationView
                         android:id="@+id/btn_prev_anim"
+                        android:theme="@style/Theme.LiveAlerts"
                         android:layout_width="36dp"
                         android:layout_height="36dp"
                         android:layout_gravity="center"
@@ -248,6 +251,7 @@
                         android:contentDescription="Play or pause" />
                     <com.airbnb.lottie.LottieAnimationView
                         android:id="@+id/btn_play_pause_anim"
+                        android:theme="@style/Theme.LiveAlerts"
                         android:layout_width="42dp"
                         android:layout_height="42dp"
                         android:layout_gravity="center"
@@ -271,6 +275,7 @@
                         android:contentDescription="Next track" />
                     <com.airbnb.lottie.LottieAnimationView
                         android:id="@+id/btn_next_anim"
+                        android:theme="@style/Theme.LiveAlerts"
                         android:layout_width="36dp"
                         android:layout_height="36dp"
                         android:layout_gravity="center"
