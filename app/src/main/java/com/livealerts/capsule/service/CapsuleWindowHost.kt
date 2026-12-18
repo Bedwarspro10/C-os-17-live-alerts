@@ -85,6 +85,16 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
     private var capsuleShrinkJob: Job? = null
     private var capsuleShrinkTarget = -1
 
+    // Last geometry actually handed to WindowManager for each window. updateViewLayout() is an IPC that forces a
+    // relayout; calling it with unchanged params (it used to run on every alert update and on EVERY frame of the
+    // blur ramp) stalls the frames of the open/close morph and is a main source of the stutter.
+    private var lastStackKey: List<Int>? = null
+    private var lastCapsuleKey: List<Int>? = null
+    private var lastBlurKey: List<Int>? = null
+
+    private fun keyOf(p: WindowManager.LayoutParams) =
+        listOf(p.x, p.y, p.width, p.height, p.flags, p.blurBehindRadius)
+
     private val blurListener = Consumer<Boolean> { enabled -> blurEnabled.value = enabled && com.livealerts.capsule.util.BackdropBlur.supported }
 
     private val baseFlags =
@@ -139,6 +149,7 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
 
     fun attach() {
         if (capsuleView != null) return
+        lastStackKey = null; lastCapsuleKey = null; lastBlurKey = null
         owner.start()
         cutout.value = readCutout(null)
         blurEnabled.value = readBlurEnabled()
@@ -264,7 +275,10 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
         stackParams.x = 0
         stackParams.y = (c.bottom + 2f * d + s.offsetYDp * d).roundToInt()
 
-        stackView?.takeIf { it.isAttachedToWindow }?.let { runCatching { wm.updateViewLayout(it, stackParams) } }
+        stackView?.takeIf { it.isAttachedToWindow }?.let {
+            val key = keyOf(stackParams)
+            if (key != lastStackKey) { lastStackKey = key; runCatching { wm.updateViewLayout(it, stackParams) } }
+        }
         applyBlurWindow()
     }
 
@@ -321,7 +335,10 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
     }
 
     private fun pushCapsuleWindow() {
-        capsuleView?.takeIf { it.isAttachedToWindow }?.let { runCatching { wm.updateViewLayout(it, capsuleParams) } }
+        capsuleView?.takeIf { it.isAttachedToWindow }?.let {
+            val key = keyOf(capsuleParams)
+            if (key != lastCapsuleKey) { lastCapsuleKey = key; runCatching { wm.updateViewLayout(it, capsuleParams) } }
+        }
     }
 
     private fun animateBlurTo(target: Float, durationMs: Long) {
@@ -366,7 +383,10 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
             blurParams.flags = blurParams.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
             blurParams.blurBehindRadius = 0
         }
-        blurView?.takeIf { it.isAttachedToWindow }?.let { runCatching { wm.updateViewLayout(it, blurParams) } }
+        blurView?.takeIf { it.isAttachedToWindow }?.let {
+            val key = keyOf(blurParams)
+            if (key != lastBlurKey) { lastBlurKey = key; runCatching { wm.updateViewLayout(it, blurParams) } }
+        }
     }
 
     /** The media-output panel is only offered when some activity on this device can handle it. */
