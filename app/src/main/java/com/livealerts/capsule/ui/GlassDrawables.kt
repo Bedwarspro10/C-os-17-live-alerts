@@ -78,19 +78,20 @@ class FrostedGlassDrawable(
         val h = boundsRect.height()
         if (w <= 0f || h <= 0f) return
 
-        val stops = floatArrayOf(0f, 0.34f, 0.55f, 0.78f, 1f)
-        // Dark enough to stay a dark glass card on ANY wallpaper (a light wallpaper used to wash the bottom out).
+        // Reference card: solid black for the first ~quarter, then a long slow thinning into clear glass.
+        // Bottom is only ~40 % dark so the blurred wallpaper colours glow through (blobs clearly visible).
+        val stops = floatArrayOf(0f, 0.26f, 0.42f, 0.60f, 0.80f, 1f)
         val colors = if (blurActive) {
-            intArrayOf(0xFF000000.toInt(), 0xF5000000.toInt(), 0xD6050507.toInt(), 0xAD090A0D.toInt(), 0x8C101217.toInt())
+            intArrayOf(0xFF000000.toInt(), 0xF8000000.toInt(), 0xE3040304.toInt(), 0xBF080709.toInt(), 0x94100E10.toInt(), 0x70161416.toInt())
         } else {
-            intArrayOf(0xFF000000.toInt(), 0xFA000000.toInt(), 0xF0060608.toInt(), 0xD40B0C10.toInt(), 0xBA14161B.toInt())
+            intArrayOf(0xFF000000.toInt(), 0xFC000000.toInt(), 0xF4050405.toInt(), 0xE00A090B.toInt(), 0xC4121113.toInt(), 0xA81A1819.toInt())
         }
         basePaint.shader = LinearGradient(0f, boundsRect.top, 0f, boundsRect.bottom, colors, stops, Shader.TileMode.CLAMP)
 
         // Faint white frost that only appears in the lower half, so the glass reads as frosted, not just dark.
         frostPaint.shader = LinearGradient(
-            0f, boundsRect.top + h * 0.40f, 0f, boundsRect.bottom,
-            Color.TRANSPARENT, 0x0AFFFFFF, Shader.TileMode.CLAMP
+            0f, boundsRect.top + h * 0.50f, 0f, boundsRect.bottom,
+            Color.TRANSPARENT, 0x1FFFFFFF, Shader.TileMode.CLAMP
         )
 
         if (Color.alpha(accentColor) > 0) {
@@ -98,12 +99,12 @@ class FrostedGlassDrawable(
             // OEM bgColor = artwork colour at ~10 %: a quiet overall tint that grows toward the bottom...
             tintPaint.shader = LinearGradient(
                 0f, boundsRect.top + h * 0.30f, 0f, boundsRect.bottom,
-                Color.argb(0, r, g, b), Color.argb(if (blurActive) 20 else 26, r, g, b), Shader.TileMode.CLAMP
+                Color.argb(0, r, g, b), Color.argb(if (blurActive) 26 else 30, r, g, b), Shader.TileMode.CLAMP
             )
             // ...plus a soft pool of it along the bottom edge.
             accentPaint.shader = RadialGradient(
                 boundsRect.left + w * 0.5f, boundsRect.bottom + h * 0.05f, w * 0.75f,
-                Color.argb(if (blurActive) 30 else 40, r, g, b), Color.TRANSPARENT, Shader.TileMode.CLAMP
+                Color.argb(if (blurActive) 46 else 52, r, g, b), Color.TRANSPARENT, Shader.TileMode.CLAMP
             )
         } else {
             tintPaint.shader = null
@@ -189,10 +190,10 @@ class GlassRimDrawable(
         val h = boundsRect.height()
         if (w > 0f && h > 0f) {
             rimPaint.shader = LinearGradient(
-                boundsRect.left, boundsRect.top,
-                boundsRect.right, boundsRect.bottom,
-                intArrayOf(0x2EFFFFFF, 0x08FFFFFF, 0x1FFFFFFF),
-                floatArrayOf(0f, 0.5f, 1f),
+                0f, boundsRect.top,
+                0f, boundsRect.bottom,
+                intArrayOf(0x2EFFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x3DFFFFFF),
+                floatArrayOf(0f, 0.28f, 0.68f, 1f),
                 Shader.TileMode.CLAMP
             )
             lipPaint.shader = LinearGradient(

@@ -796,7 +796,7 @@ class SeedlingMediaCardView private constructor(
         if (currentBlurActive) {
             val d = resources.displayMetrics.density
             glassDrawable.setBackdropBlur(
-                com.livealerts.capsule.util.BackdropBlur.create(this, (28f * d).toInt(), (SeedlingCardRadiusDp - BlurInsetDp) * d)
+                com.livealerts.capsule.util.BackdropBlur.create(this, (32f * d).toInt(), (SeedlingCardRadiusDp - BlurInsetDp) * d)
             )
         }
     }
