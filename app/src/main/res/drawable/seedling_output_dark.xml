@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Generic ColorOS audio-output glyph (outer ring open at the bottom, inner ring, triangle beneath), as shown on the
+  real card for players that are not Spotify. Tinted white at runtime.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp" android:height="36dp"
+    android:viewportWidth="36" android:viewportHeight="36">
+    <!-- outer ring, open at the bottom -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M11.572,23.66 A10,10 0 1 1 24.428,23.66" />
+    <!-- inner ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:pathData="M18,12.6 A3.4,3.4 0 1 1 18,19.4 A3.4,3.4 0 1 1 18,12.6 Z" />
+    <!-- triangle -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.4"
+        android:strokeLineJoin="round"
+        android:pathData="M18,21.6 L23.2,27.8 L12.8,27.8 Z" />
+</vector>
