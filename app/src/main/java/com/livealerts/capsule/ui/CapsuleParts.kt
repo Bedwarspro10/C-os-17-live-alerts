@@ -89,12 +89,14 @@ fun ContourGlowBox(
     stroke: Dp = CapsuleSpec.GlowStroke,
     /** True: the corner radius is always half of the current height, so it follows an animated pill size. */
     fullyRounded: Boolean = false,
+    /** False: no rotating colour wheel at all, just a calm static ring (used for music). */
+    rainbow: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val wheel: ImageBitmap = ImageBitmap.imageResource(R.drawable.scenario_capsule_light_wheel)
     val angle = remember { Animatable(0f) }
     var touching by remember { mutableStateOf(false) }
-    val spinning = glowEnabled && (active || touching)
+    val spinning = rainbow && glowEnabled && (active || touching)
 
     LaunchedEffect(spinning) {
         if (spinning) {
@@ -123,7 +125,7 @@ fun ContourGlowBox(
             .drawBehind {
                 val sw = stroke.toPx()
                 val cr = if (fullyRounded) size.height / 2f else cornerRadius.toPx()
-                if (!glowEnabled) {
+                if (!glowEnabled || !rainbow) {
                     drawRoundRect(Color.White.copy(alpha = 0.12f), cornerRadius = CornerRadius(cr))
                     return@drawBehind
                 }

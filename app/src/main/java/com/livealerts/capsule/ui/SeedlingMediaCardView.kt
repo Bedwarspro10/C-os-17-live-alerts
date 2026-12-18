@@ -17,8 +17,6 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.SystemClock
 import android.view.LayoutInflater
-import android.view.MotionEvent
-import android.view.ViewConfiguration
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
@@ -37,7 +35,6 @@ import com.livealerts.capsule.R
 import com.livealerts.capsule.model.LiveAlert
 import com.livealerts.capsule.model.MediaAction
 import com.livealerts.capsule.model.MediaInfo
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -60,6 +57,10 @@ class SeedlingMediaCardView private constructor(
     ) : this(wrapTheme(context), attrs, defStyleAttr, true)
 
     companion object {
+        private var paletteCacheArt: java.lang.ref.WeakReference<Bitmap>? = null
+        private var paletteCacheColor: Int = Color.WHITE
+        private const val NEUTRAL_ACCENT = 0xFFE9E9EF.toInt()
+
         fun wrapTheme(context: Context): Context {
             val a = context.obtainStyledAttributes(androidx.appcompat.R.styleable.AppCompatTheme)
             val hasAppCompat = a.hasValue(androidx.appcompat.R.styleable.AppCompatTheme_windowActionBar)
@@ -94,6 +95,7 @@ class SeedlingMediaCardView private constructor(
     private var isExpandedState: Boolean? = null
     private var lastArtwork: Bitmap? = null
     private var accentColor: Int = Color.WHITE
+    private var accentInitialised = false
     private var colorAnimator: ValueAnimator? = null
     private var currentBlurActive: Boolean = false
     private var lastBoundPlaying: Boolean? = null
@@ -124,8 +126,8 @@ class SeedlingMediaCardView private constructor(
 
     // Frosted-glass background (smoke at the top -> translucent glass at the bottom) and a 1dp specular rim drawn
     // over the children. Both are updated in place instead of creating a new drawable per frame.
-    private val glassDrawable = FrostedGlassDrawable(resources.displayMetrics.density, 26.6f)
-    private val rimDrawable = GlassRimDrawable(resources.displayMetrics.density, 26.6f)
+    private val glassDrawable = FrostedGlassDrawable(resources.displayMetrics.density, SeedlingCardRadiusDp)
+    private val rimDrawable = GlassRimDrawable(resources.displayMetrics.density, SeedlingCardRadiusDp)
 
     init {
         LayoutInflater.from(context).inflate(R.layout.seedling_media_card_port, this, true)
@@ -157,14 +159,25 @@ class SeedlingMediaCardView private constructor(
         cameraDistance = 8000f * resources.displayMetrics.density
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
+            private val smoothPath = android.graphics.Path()
+            @Suppress("DEPRECATION")
             override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, 26.6f * resources.displayMetrics.density)
+                // Same superellipse contour as the glass, rim and shader light (ColorOS smooth corners).
+                val r = SeedlingCardRadiusDp * resources.displayMetrics.density
+                SmoothShape.path(0f, 0f, view.width.toFloat(), view.height.toFloat(), r, 3f, smoothPath)
+                // The superellipse rounded rect is convex; fall back to a plain round rect if the platform refuses it.
+                runCatching { outline.setConvexPath(smoothPath) }
+                    .onFailure { outline.setRoundRect(0, 0, view.width, view.height, r) }
             }
         }
 
         background = glassDrawable
         foreground = rimDrawable
 
+        // The real card shows zero-padded times (01:38 / 03:29). A fixed 5-character slot keeps the bar from shifting.
+        val timeSlot = kotlin.math.ceil(elapsed.paint.measureText("00:00")).toInt()
+        elapsed.minWidth = timeSlot
+        duration.minWidth = timeSlot
         art.background = roundedDrawable(10f, Color.TRANSPARENT)
         art.clipToOutline = true
         appIcon.background = roundedDrawable(6f, Color.TRANSPARENT)
@@ -225,44 +238,25 @@ class SeedlingMediaCardView private constructor(
         setMeasuredDimension(measuredWidth, measuredHeight)
     }
 
-    private var lightDownX = 0f
-    private var lightDownY = 0f
-    private var lightTracking = false
-    private val lightTapSlop: Float by lazy { ViewConfiguration.get(context).scaledTouchSlop.toFloat() }
-
     /**
-     * Forwards every touch to the background light without intercepting: the event always continues to
-     * super, so buttons, the seek bar and the Compose gesture parent behave exactly as before.
+     * Touch light API. The Compose parent feeds these from a pass-through pointer observer (see SeedlingMusicCard),
+     * because a plain View only receives the rest of a touch stream when its DOWN was consumed; on the empty glass the
+     * light used to get the DOWN and never the UP, so the glow stayed until the card closed.
+     * Coordinates are in this view's local pixels.
      */
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        forwardTouchToLight(ev)
-        return super.dispatchTouchEvent(ev)
+    fun lightTouch(x: Float, y: Float) {
+        if (childCount == 0 || isExpandedState != true) return
+        // While scrubbing, the seek bar drives the light from the thumb position instead of the raw finger.
+        if (scrubbing) return
+        bgLight.onTouchPoint(x - bgLight.left, y - bgLight.top, true)
     }
 
-    private fun forwardTouchToLight(ev: MotionEvent) {
+    fun lightRelease(x: Float, y: Float, tap: Boolean) {
         if (childCount == 0) return
-        val x = ev.x - bgLight.left
-        val y = ev.y - bgLight.top
-        when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                lightDownX = ev.x
-                lightDownY = ev.y
-                lightTracking = true
-                bgLight.onTouchPoint(x, y, true)
-            }
-            // While scrubbing, the seek bar drives the light from the thumb position instead of the raw finger.
-            MotionEvent.ACTION_MOVE -> if (lightTracking && !scrubbing) bgLight.onTouchPoint(x, y, true)
-            MotionEvent.ACTION_UP -> if (lightTracking) {
-                lightTracking = false
-                val isTap = hypot(ev.x - lightDownX, ev.y - lightDownY) <= lightTapSlop
-                if (isTap) bgLight.onTapBloom(x, y)
-                bgLight.onTouchPoint(x, y, false)
-            }
-            MotionEvent.ACTION_CANCEL -> if (lightTracking) {
-                lightTracking = false
-                bgLight.onTouchPoint(x, y, false)
-            }
-        }
+        val lx = x - bgLight.left
+        val ly = y - bgLight.top
+        if (tap && isExpandedState == true) bgLight.onTapBloom(lx, ly)
+        bgLight.onTouchPoint(lx, ly, false)
     }
 
     /** Thumb centre in bgLight-local pixels for a logical progress fraction (RTL aware). */
@@ -350,9 +344,22 @@ class SeedlingMediaCardView private constructor(
         // Compare artwork by content: the session hands out a fresh Bitmap instance on every metadata
         // read, and an identity check re-fired the light pulse and colour animation on each refresh.
         if (!sameArtwork(lastArtwork, alert.art)) {
+            val firstArtwork = lastArtwork == null && !accentInitialised
             lastArtwork = alert.art
-            bgLight.triggerArtworkPulse()
-            animateArtworkColor(colorFromArtwork(alert.art))
+            val target = colorFromArtwork(alert.art)
+            if (firstArtwork) {
+                // First bind of this view: go straight to the artwork colour. Animating from the default WHITE made
+                // every open flash white for 400 ms.
+                accentInitialised = true
+                colorAnimator?.cancel()
+                accentColor = target
+                bgLight.setArtworkColor(accentColor)
+                seek.setArtworkColor(accentColor)
+                updateSurfaceTint()
+            } else {
+                bgLight.triggerArtworkPulse()
+                animateArtworkColor(target)
+            }
         }
         bgLight.setArtworkColor(accentColor)
         seek.setArtworkColor(accentColor)
@@ -485,7 +492,7 @@ class SeedlingMediaCardView private constructor(
             }
             handlers.outputAvailable -> {
                 right.visibility = View.VISIBLE
-                right.setImageResource(R.drawable.seedling_spotify_devices)
+                right.setImageResource(outputGlyph(alert))
                 right.setColorFilter(Color.WHITE)
                 right.contentDescription = "Audio output"
                 right.setOnClickListener { handlers.onOutput(alert) }
@@ -496,7 +503,7 @@ class SeedlingMediaCardView private constructor(
                 right.visibility = View.VISIBLE
                 right.isEnabled = false
                 right.alpha = 0.55f
-                right.setImageResource(R.drawable.seedling_spotify_devices)
+                right.setImageResource(outputGlyph(alert))
                 right.setColorFilter(Color.WHITE)
                 right.contentDescription = "Audio output unavailable"
                 right.setOnClickListener(null)
@@ -534,7 +541,9 @@ class SeedlingMediaCardView private constructor(
 
             translationX = startX
             translationY = startY
-            alpha = 1f // positioned on the cutout: safe to show now
+            // Positioned on the cutout: safe to show now. A short fade (not a pop) so the card never flashes as a
+            // black blob while the capsule is still folding into the hole.
+            val showFade = ObjectAnimator.ofFloat(this, View.ALPHA, alpha, 1f).apply { duration = 90L }
             val scaleCurve = PathInterpolator(0.3f, 0f, 0.1f, 1f) // original g.c
             val fadeCurve = PathInterpolator(0.33f, 0f, 0.67f, 1f) // original g.b
             val scaleXAnim = ObjectAnimator.ofFloat(this, View.SCALE_X, scaleX, 1.03f).apply {
@@ -568,7 +577,7 @@ class SeedlingMediaCardView private constructor(
                 addUpdateListener { setContentBlur(it.animatedValue as Float) }
             }
             morphAnimator = AnimatorSet().apply {
-                playTogether(scaleXAnim, scaleYAnim, translateX, translateY, contentFade, foregroundFade, blur)
+                playTogether(scaleXAnim, scaleYAnim, translateX, translateY, contentFade, foregroundFade, blur, showFade)
                 start()
             }
         }
@@ -582,7 +591,10 @@ class SeedlingMediaCardView private constructor(
      */
     private fun animateSeedlingCollapse() {
         morphAnimator?.cancel()
+        bgLight.clearTouchLight()
         doOnLayout {
+            // The user may have re-opened the card before this layout callback ran.
+            if (isExpandedState != false) return@doOnLayout
             if (width <= 0 || height <= 0) return@doOnLayout
             val origin = boundHandlers
             val location = IntArray(2)
@@ -624,8 +636,14 @@ class SeedlingMediaCardView private constructor(
                 duration = 400L
                 addUpdateListener { setContentBlur(it.animatedValue as Float) }
             }
+            // The folded card is still a 0.4-scale black rectangle, far bigger than the capsule. Fade it out over the
+            // tail of the collapse so it never lingers as a "second capsule" while the real pill returns.
+            val tailFade = ObjectAnimator.ofFloat(this, View.ALPHA, alpha, 0f).apply {
+                duration = 170L
+                startDelay = 210L
+            }
             morphAnimator = AnimatorSet().apply {
-                playTogether(scaleXAnim, scaleYAnim, translateX, translateY, contentFade, foregroundFade, blur)
+                playTogether(scaleXAnim, scaleYAnim, translateX, translateY, contentFade, foregroundFade, blur, tailFade)
                 start()
             }
         }
@@ -668,6 +686,11 @@ class SeedlingMediaCardView private constructor(
             underlying?.visibility = View.VISIBLE
         }
     }
+
+    /** Spotify keeps its own "devices" glyph; every other player gets the generic ColorOS output (broadcast) glyph. */
+    private fun outputGlyph(alert: LiveAlert): Int =
+        if (alert.packageName == com.livealerts.capsule.data.SupportedApps.SPOTIFY) R.drawable.seedling_spotify_devices
+        else R.drawable.seedling_output_dark
 
     private fun setTextIfChanged(view: TextView, value: CharSequence) {
         // TextView.setText always re-lays-out and restarts the marquee, even for identical text.
@@ -730,13 +753,42 @@ class SeedlingMediaCardView private constructor(
 
     private fun colorFromArtwork(bitmap: Bitmap?): Int {
         if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
-            return Color.WHITE
+            return NEUTRAL_ACCENT
         }
-        return runCatching {
-            // OEM uses OplusPalette.generate().getSortedColorList().first(). OplusPalette
-            // is private; AndroidX Palette's highest-population swatch is the host adaptation.
-            Palette.from(bitmap).generate().swatches.maxByOrNull { it.population }?.rgb ?: Color.WHITE
-        }.getOrDefault(Color.WHITE)
+        // Palette generation is slow enough to delay the first frame of the open animation, and this view is
+        // recreated on every open. Reuse the colour of the last artwork if it is the same picture.
+        val cachedArt = paletteCacheArt?.get()
+        if (cachedArt != null && sameArtwork(cachedArt, bitmap)) return paletteCacheColor
+        return runCatching { pastelAccent(bitmap) }.getOrDefault(NEUTRAL_ACCENT).also {
+            paletteCacheArt = java.lang.ref.WeakReference(bitmap)
+            paletteCacheColor = it
+        }
+    }
+
+    /**
+     * Accent used for the progress bar, the edge light and the glass tint. Like the real card it is the most vivid
+     * colour of the artwork (not just the most common one: white-heavy covers still give their pink/blue), lifted to
+     * a soft pastel so it glows on the black glass instead of turning into a dark, muddy fill.
+     */
+    private fun pastelAccent(bitmap: Bitmap): Int {
+        val palette = Palette.from(bitmap).maximumColorCount(24).generate()
+        val hsl = FloatArray(3)
+        var best = 0
+        var bestScore = 0f
+        var bestSat = 0f
+        for (sw in palette.swatches) {
+            ColorUtils.colorToHSL(sw.rgb, hsl)
+            val sat = hsl[1]; val light = hsl[2]
+            if (light < 0.10f || light > 0.97f) continue // pure black / white are not accent colours
+            val v = 0.12f + sat
+            val score = sw.population * v * v
+            if (score > bestScore) { bestScore = score; best = sw.rgb; bestSat = sat }
+        }
+        if (best == 0 || bestSat < 0.10f) return NEUTRAL_ACCENT // grey / monochrome artwork
+        ColorUtils.colorToHSL(best, hsl)
+        hsl[1] = hsl[1].coerceIn(0.50f, 0.90f)
+        hsl[2] = 0.76f
+        return ColorUtils.HSLToColor(hsl)
     }
 
     override fun onAttachedToWindow() {
@@ -744,7 +796,7 @@ class SeedlingMediaCardView private constructor(
         if (currentBlurActive) {
             val d = resources.displayMetrics.density
             glassDrawable.setBackdropBlur(
-                com.livealerts.capsule.util.BackdropBlur.create(this, (23f * d).toInt(), 26.6f * d)
+                com.livealerts.capsule.util.BackdropBlur.create(this, (28f * d).toInt(), SeedlingCardRadiusDp * d)
             )
         }
     }
@@ -759,6 +811,7 @@ class SeedlingMediaCardView private constructor(
         flipAnimator = null
         rotationY = 0f
         scrubbing = false
+        bgLight.clearTouchLight()
         super.onDetachedFromWindow()
     }
 
@@ -778,6 +831,6 @@ class SeedlingMediaCardView private constructor(
         val minutes = safe / 60L
         val remainder = safe % 60L
         return if (minutes >= 60L) String.format("%d:%02d:%02d", minutes / 60L, minutes % 60L, remainder)
-        else String.format("%d:%02d", minutes, remainder)
+        else String.format("%02d:%02d", minutes, remainder)
     }
 }

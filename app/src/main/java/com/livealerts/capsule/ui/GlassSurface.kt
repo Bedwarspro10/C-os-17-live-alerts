@@ -17,6 +17,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -94,6 +97,14 @@ fun GlassSurface(
                     startY = 0f, endY = h * 0.38f
                 )
                 val sw = 1.dp.toPx()
+                // Rim glow stays on the top and bottom edges: fade it out toward the left and right sides.
+                val sideFade = (cr * 1.4f / w).coerceIn(0.02f, 0.45f)
+                val sideA = SideRimAlpha
+                val sideMask = Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = sideA), sideFade to Color.Black,
+                    (1f - sideFade) to Color.Black, 1f to Color.Black.copy(alpha = sideA),
+                    startX = 0f, endX = w
+                )
 
                 onDrawWithContent {
                     if (blurActive) {
@@ -122,20 +133,25 @@ fun GlassSurface(
                     drawRect(glow)
                     drawContent()
                     // Rim is inset by half a stroke so the whole line stays inside the clip.
-                    drawRoundRect(
-                        brush = rim,
-                        topLeft = Offset(sw / 2f, sw / 2f),
-                        size = Size(w - sw, h - sw),
-                        cornerRadius = CornerRadius(cr - sw / 2f),
-                        style = Stroke(sw)
-                    )
-                    drawRoundRect(
-                        brush = lip,
-                        topLeft = Offset(sw, sw),
-                        size = Size(w - sw * 2, h - sw * 2),
-                        cornerRadius = CornerRadius(cr - sw),
-                        style = Stroke(sw * 1.4f)
-                    )
+                    drawIntoCanvas { canvas ->
+                        canvas.saveLayer(Rect(0f, 0f, w, h), Paint())
+                        drawRoundRect(
+                            brush = rim,
+                            topLeft = Offset(sw / 2f, sw / 2f),
+                            size = Size(w - sw, h - sw),
+                            cornerRadius = CornerRadius(cr - sw / 2f),
+                            style = Stroke(sw)
+                        )
+                        drawRoundRect(
+                            brush = lip,
+                            topLeft = Offset(sw, sw),
+                            size = Size(w - sw * 2, h - sw * 2),
+                            cornerRadius = CornerRadius(cr - sw),
+                            style = Stroke(sw * 1.4f)
+                        )
+                        drawRect(sideMask, blendMode = BlendMode.DstIn)
+                        canvas.restore()
+                    }
                 }
             },
         content = content

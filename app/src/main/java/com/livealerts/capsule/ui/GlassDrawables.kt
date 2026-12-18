@@ -7,6 +7,8 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
@@ -14,20 +16,37 @@ import android.graphics.Shader
 import android.graphics.drawable.Drawable
 
 /**
- * Frosted-glass background drawable (smoke at the top -> translucent glass at the bottom)
- * with an optional dynamic radial color wash reflecting album artwork or app accent.
+ * How much of the glass rim survives on the left and right edges (0 = none, 1 = full). The glow lives on the
+ * top and bottom edges only; raise this if you want a hairline back on the sides.
+ */
+const val SideRimAlpha = 0.2f
+
+/**
+ * Corner radius of the Seedling music card, in dp. The OEM card is 1159 px wide with 70 px corners at a 328 dp
+ * design width, i.e. 70 * 328 / 1159 = 19.8 dp (the old 26.6 dp was too round).
+ */
+const val SeedlingCardRadiusDp = 19.8f
+
+/**
+ * Frosted-glass background of the Seedling card, matched to the real ColorOS 17 card:
+ *  - pure black at the top that stays black for the first third,
+ *  - then it slowly thins out into translucent dark glass over a heavy backdrop blur,
+ *  - a faint white frost toward the bottom,
+ *  - a soft tint of the artwork colour (the OEM `bgColor`, about 10 %), strongest at the bottom.
  *
- * Designed to be rendered in place and updated via [update] on playback/state changes.
+ * Rendered in place and updated via [update] on playback/state changes.
  */
 class FrostedGlassDrawable(
     private val density: Float,
-    private val cornerRadiusDp: Float = 26.6f
+    private val cornerRadiusDp: Float = SeedlingCardRadiusDp
 ) : Drawable() {
     private val radius = cornerRadiusDp * density
     private val boundsRect = RectF()
-    private val roundRectPath = Path()
+    private val shapePath = Path()
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val frostPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private var blurActive: Boolean = true
     private var backdropBlur: Drawable? = null
@@ -47,8 +66,7 @@ class FrostedGlassDrawable(
     override fun onBoundsChange(bounds: Rect) {
         super.onBoundsChange(bounds)
         boundsRect.set(bounds)
-        roundRectPath.reset()
-        roundRectPath.addRoundRect(boundsRect, radius, radius, Path.Direction.CW)
+        SmoothShape.path(boundsRect.left, boundsRect.top, boundsRect.right, boundsRect.bottom, radius, 3f, shapePath)
         updateGradients()
     }
 
@@ -57,34 +75,35 @@ class FrostedGlassDrawable(
         val h = boundsRect.height()
         if (w <= 0f || h <= 0f) return
 
-        val startColor = if (blurActive) 0xE60B0B0D.toInt() else 0xF50B0B0D.toInt()
-        val midColor = if (blurActive) 0x99121216.toInt() else 0xD0121216.toInt()
-        val endColor = if (blurActive) 0x381A1A20.toInt() else 0x701A1A20.toInt()
+        val stops = floatArrayOf(0f, 0.34f, 0.55f, 0.78f, 1f)
+        val colors = if (blurActive) {
+            intArrayOf(0xFF000000.toInt(), 0xF5000000.toInt(), 0xBF050507.toInt(), 0x80090A0D.toInt(), 0x4D111318.toInt())
+        } else {
+            // No backdrop blur available: stay dark so the card is still readable over a busy screen.
+            intArrayOf(0xFF000000.toInt(), 0xFA000000.toInt(), 0xE6060608.toInt(), 0xB80B0C10.toInt(), 0x8C14161B.toInt())
+        }
+        basePaint.shader = LinearGradient(0f, boundsRect.top, 0f, boundsRect.bottom, colors, stops, Shader.TileMode.CLAMP)
 
-        basePaint.shader = LinearGradient(
-            0f, boundsRect.top,
-            0f, boundsRect.bottom,
-            intArrayOf(startColor, midColor, endColor),
-            floatArrayOf(0f, 0.45f, 1f),
-            Shader.TileMode.CLAMP
+        // Faint white frost that only appears in the lower half, so the glass reads as frosted, not just dark.
+        frostPaint.shader = LinearGradient(
+            0f, boundsRect.top + h * 0.40f, 0f, boundsRect.bottom,
+            Color.TRANSPARENT, 0x14FFFFFF, Shader.TileMode.CLAMP
         )
 
         if (Color.alpha(accentColor) > 0) {
-            val washAlpha = if (blurActive) 0.22f else 0.30f
-            val washColor = Color.argb(
-                (Color.alpha(accentColor) * washAlpha).toInt().coerceIn(0, 255),
-                Color.red(accentColor),
-                Color.green(accentColor),
-                Color.blue(accentColor)
+            val r = Color.red(accentColor); val g = Color.green(accentColor); val b = Color.blue(accentColor)
+            // OEM bgColor = artwork colour at ~10 %: a quiet overall tint that grows toward the bottom...
+            tintPaint.shader = LinearGradient(
+                0f, boundsRect.top + h * 0.30f, 0f, boundsRect.bottom,
+                Color.argb(0, r, g, b), Color.argb(if (blurActive) 30 else 38, r, g, b), Shader.TileMode.CLAMP
             )
+            // ...plus a soft pool of it along the bottom edge.
             accentPaint.shader = RadialGradient(
-                boundsRect.left + w * 0.85f, boundsRect.bottom,
-                w * 0.75f,
-                washColor,
-                Color.TRANSPARENT,
-                Shader.TileMode.CLAMP
+                boundsRect.left + w * 0.5f, boundsRect.bottom + h * 0.05f, w * 0.75f,
+                Color.argb(if (blurActive) 46 else 60, r, g, b), Color.TRANSPARENT, Shader.TileMode.CLAMP
             )
         } else {
+            tintPaint.shader = null
             accentPaint.shader = null
         }
     }
@@ -95,26 +114,30 @@ class FrostedGlassDrawable(
         if (w <= 0f || h <= 0f) return
 
         val save = canvas.save()
-        canvas.clipPath(roundRectPath)
+        canvas.clipPath(shapePath)
 
         backdropBlur?.let { it.setBounds(bounds.left, bounds.top, bounds.right, bounds.bottom); it.draw(canvas) }
         canvas.drawRect(boundsRect, basePaint)
-        if (accentPaint.shader != null) {
-            canvas.drawRect(boundsRect, accentPaint)
-        }
+        canvas.drawRect(boundsRect, frostPaint)
+        if (tintPaint.shader != null) canvas.drawRect(boundsRect, tintPaint)
+        if (accentPaint.shader != null) canvas.drawRect(boundsRect, accentPaint)
 
         canvas.restoreToCount(save)
     }
 
     override fun setAlpha(alpha: Int) {
         basePaint.alpha = alpha
+        frostPaint.alpha = alpha
         accentPaint.alpha = alpha
+        tintPaint.alpha = alpha
         invalidateSelf()
     }
 
     override fun setColorFilter(colorFilter: ColorFilter?) {
         basePaint.colorFilter = colorFilter
+        frostPaint.colorFilter = colorFilter
         accentPaint.colorFilter = colorFilter
+        tintPaint.colorFilter = colorFilter
         invalidateSelf()
     }
 
@@ -123,17 +146,16 @@ class FrostedGlassDrawable(
 }
 
 /**
- * 1dp specular rim highlight drawable drawn over the card content to provide
- * realistic glass light reflection along the card contours.
+ * 1dp specular rim drawn over the card content, following the same smooth contour as the glass. It fades out
+ * toward the left/right edges (see [SideRimAlpha]) so the light lives on the top and bottom edges.
  */
 class GlassRimDrawable(
     private val density: Float,
-    private val cornerRadiusDp: Float = 26.6f
+    private val cornerRadiusDp: Float = SeedlingCardRadiusDp
 ) : Drawable() {
     private val strokeWidth = 1f * density
     private val radius = cornerRadiusDp * density
     private val boundsRect = RectF()
-    private val strokeRect = RectF()
     private val strokePath = Path()
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -143,15 +165,17 @@ class GlassRimDrawable(
         style = Paint.Style.STROKE
         strokeWidth = this@GlassRimDrawable.strokeWidth * 1.2f
     }
+    // Horizontal mask: full strength across the middle, fading toward the left/right edges.
+    private val maskPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
 
     override fun onBoundsChange(bounds: Rect) {
         super.onBoundsChange(bounds)
         boundsRect.set(bounds)
         val half = strokeWidth / 2f
-        strokeRect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half)
-        val r = (radius - half).coerceAtLeast(0f)
-        strokePath.reset()
-        strokePath.addRoundRect(strokeRect, r, r, Path.Direction.CW)
+        SmoothShape.path(
+            bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half,
+            (radius - half).coerceAtLeast(0f), 3f, strokePath
+        )
 
         val w = boundsRect.width()
         val h = boundsRect.height()
@@ -159,24 +183,35 @@ class GlassRimDrawable(
             rimPaint.shader = LinearGradient(
                 boundsRect.left, boundsRect.top,
                 boundsRect.right, boundsRect.bottom,
-                intArrayOf(0x66FFFFFF.toInt(), 0x1AFFFFFF.toInt(), 0x4DFFFFFF.toInt()),
+                intArrayOf(0x59FFFFFF, 0x14FFFFFF, 0x40FFFFFF),
                 floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
             )
             lipPaint.shader = LinearGradient(
                 0f, boundsRect.top,
                 0f, boundsRect.top + h * 0.35f,
-                intArrayOf(0x40FFFFFF.toInt(), Color.TRANSPARENT),
+                intArrayOf(0x33FFFFFF, Color.TRANSPARENT),
                 floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            val fade = (radius * 1.4f / w).coerceIn(0.02f, 0.45f)
+            val side = Color.argb((SideRimAlpha * 255f).toInt().coerceIn(0, 255), 0, 0, 0)
+            maskPaint.shader = LinearGradient(
+                boundsRect.left, 0f, boundsRect.right, 0f,
+                intArrayOf(side, Color.BLACK, Color.BLACK, side),
+                floatArrayOf(0f, fade, 1f - fade, 1f),
                 Shader.TileMode.CLAMP
             )
         }
     }
 
     override fun draw(canvas: Canvas) {
-        if (strokeRect.width() <= 0f || strokeRect.height() <= 0f) return
+        if (boundsRect.width() <= 0f || boundsRect.height() <= 0f) return
+        val layer = canvas.saveLayer(boundsRect, null)
         canvas.drawPath(strokePath, rimPaint)
         canvas.drawPath(strokePath, lipPaint)
+        canvas.drawRect(boundsRect, maskPaint)
+        canvas.restoreToCount(layer)
     }
 
     override fun setAlpha(alpha: Int) {

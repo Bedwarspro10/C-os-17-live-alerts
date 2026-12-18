@@ -45,6 +45,9 @@ class MultiLightCardBackground @JvmOverloads constructor(
     }
     private var touchX = 0f
     private var touchY = 0f
+    // The aura is drawn at a smoothed position that eases toward the finger, so it glides instead of jumping.
+    private var shownX = 0f
+    private var shownY = 0f
     private var touchActive = false
     private var touchIntensity = 0f
     private var touchAnimator: ValueAnimator? = null
@@ -84,17 +87,29 @@ class MultiLightCardBackground @JvmOverloads constructor(
         if (active) {
             if (!touchActive) {
                 touchActive = true
-                animateTouchIntensity(1f, 120L)
-            } else if (touchIntensity > 0f) {
-                invalidate()
+                shownX = x
+                shownY = y
+                animateTouchIntensity(1f, 160L)
             }
+            invalidate()
         } else if (touchActive) {
             touchActive = false
-            animateTouchIntensity(0f, 350L)
+            animateTouchIntensity(0f, 420L)
         }
     }
 
-    /** Crisp circular light bloom centred on (x, y): 0 -> 1 -> 0 pulse over 280 ms. */
+    /** Drops any touch light immediately (card closed, view detached, touch stream lost). */
+    fun clearTouchLight() {
+        touchActive = false
+        touchAnimator?.cancel(); touchAnimator = null
+        touchIntensity = 0f
+        invalidate()
+    }
+
+    /**
+     * Soft light wave from (x, y): a wide, feathered gradient that rolls out sideways across the card and fades.
+     * No disc, no rim, no circle. 0 -> 1 over 650 ms.
+     */
     fun onTapBloom(x: Float, y: Float) {
         bloomAnimator?.cancel()
         bloomX = x
@@ -102,8 +117,8 @@ class MultiLightCardBackground @JvmOverloads constructor(
         bloomProgress = 0f
         bloomActive = true
         bloomAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 280L
-            interpolator = LinearInterpolator()
+            duration = 650L
+            interpolator = PathInterpolator(0.2f, 0f, 0.2f, 1f)
             addUpdateListener { bloomProgress = it.animatedValue as Float; invalidate() }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
@@ -132,21 +147,34 @@ class MultiLightCardBackground @JvmOverloads constructor(
 
     private fun drawTouchLight(canvas: Canvas) {
         val s = touchRuntime ?: return
-        val env = if (bloomActive) sin(Math.PI.toFloat() * bloomProgress) else 0f
+        // Bell-shaped envelope: the wave swells in and melts away.
+        val env = if (bloomActive) sin(Math.PI.toFloat() * bloomProgress.coerceIn(0f, 1f)) else 0f
         if (touchIntensity <= 0.002f && env <= 0.002f) return
+
+        // Ease the aura toward the finger; keep animating until it has caught up.
+        val k = 0.38f
+        shownX += (touchX - shownX) * k
+        shownY += (touchY - shownY) * k
+        if (touchIntensity > 0.002f && (abs(touchX - shownX) > 0.5f || abs(touchY - shownY) > 0.5f)) {
+            postInvalidateOnAnimation()
+        }
+
         val eased = 1f - (1f - bloomProgress) * (1f - bloomProgress)
-        val bloomRadius = 84f * density * (0.35f + 0.65f * eased)
-        // Mostly white, lightly tinted by the artwork colour so the light reads as glass, not paint.
+        // How far the wave front has travelled sideways, and how soft its edge is.
+        val spread = width * 0.95f * eased + 24f * density
+        val sigma = 54f * density + 30f * density * eased
         val r = 0.72f + 0.28f * Color.red(accent) / 255f
         val g = 0.72f + 0.28f * Color.green(accent) / 255f
         val b = 0.72f + 0.28f * Color.blue(accent) / 255f
         runCatching {
-            s.setFloatUniform("u_touch", touchX, touchY)
+            s.setFloatUniform("u_touch", shownX, shownY)
             s.setFloatUniform("u_intensity", touchIntensity.coerceIn(0f, 1f) * (1f + 0.6f * scrubLevel))
             s.setFloatUniform("u_auraRadius", 96f * density * (1f + 0.35f * scrubLevel))
             s.setFloatUniform("u_bloomCenter", bloomX, bloomY)
             s.setFloatUniform("u_bloomEnv", env)
-            s.setFloatUniform("u_bloomRadius", bloomRadius)
+            s.setFloatUniform("u_waveSpread", spread)
+            s.setFloatUniform("u_waveSigma", sigma)
+            s.setFloatUniform("u_cardHeight", height.toFloat())
             s.setFloatUniform("u_color", r, g, b)
             touchPaint.shader = s
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), touchPaint)
@@ -203,7 +231,11 @@ class MultiLightCardBackground @JvmOverloads constructor(
         val art = rgb(accent)
         // Exact MultiLightShaderParams defaults from the OEM g() constructor. The SDF shader's
         // internal kMax=26.6 is separate from these four 70px corner radii.
-        val common = floatArrayOf(w, h, 0f, 0f, w, h, 70f, 70f, 70f, 70f, 3f, 0f)
+        // The OEM preset is authored for a 1159 px wide card. Absolute pixel values (corner radius, edge line widths)
+        // are scaled by the real card width so proportions stay identical on any density.
+        val k = w / 1159f
+        val corner = 70f * k
+        val common = floatArrayOf(w, h, 0f, 0f, w, h, corner, corner, corner, corner, 3f, 0f)
         // k.r bottom inner-shadow preset. MediaPlayerSection constructs the model with both color
         // and subColor equal to the current artwork-derived color.
         val shadow = floatArrayOf(
@@ -216,7 +248,7 @@ class MultiLightCardBackground @JvmOverloads constructor(
         // overwrite the preset's raw fade tuple for this card. Keep the OEM values verbatim.
         val edge = floatArrayOf(
             art[0], art[1], art[2], art[0], art[1], art[2],
-            2f, 20f, 2f, 4f, 0.30f, 0.25f,
+            2f * k, 20f * k, 2f * k, 4f * k, 0.30f, 0.25f,
             0.20f, 0.14f, 0.25f, 0.15f,
             1.5f, 0.60f, 0f, 0f
         )
@@ -275,7 +307,7 @@ class MultiLightCardBackground @JvmOverloads constructor(
     private companion object {
         /**
          * Touch light, additive over the OEM MultiLight pass (the card's rounded outline clips it).
-         * u_touch/u_intensity: soft radial aura. u_bloomCenter/u_bloomEnv/u_bloomRadius: crisp disc + rim.
+         * u_touch/u_intensity: soft radial aura. u_bloomCenter/u_bloomEnv/u_wave*: soft sideways light wave.
          */
         const val TOUCH_AGSL = """
             uniform float2 u_touch;
@@ -283,20 +315,27 @@ class MultiLightCardBackground @JvmOverloads constructor(
             uniform float u_auraRadius;
             uniform float2 u_bloomCenter;
             uniform float u_bloomEnv;
-            uniform float u_bloomRadius;
+            uniform float u_waveSpread;
+            uniform float u_waveSigma;
+            uniform float u_cardHeight;
             uniform float3 u_color;
 
             half4 main(float2 p) {
+                // Finger glow: very soft gaussian, follows the (smoothed) touch point.
                 float dt = length(p - u_touch) / max(u_auraRadius, 1.0);
                 float aura = exp(-dt * dt * 2.4) * (1.0 - smoothstep(1.0, 1.6, dt)) * u_intensity;
 
-                float r = max(u_bloomRadius, 2.0);
-                float db = length(p - u_bloomCenter);
-                float disc = 1.0 - smoothstep(r - 1.5, r, db);
-                float rim = smoothstep(r * 0.72, r - 1.5, db) * disc;
-                float bloom = u_bloomEnv * (0.20 * disc + 0.40 * rim);
+                // Tap wave: a feathered band that rolls out left and right from the tap, plus a calm warm core.
+                // Vertical falloff is wide, so it reads as a soft gradient across the card, never a ring or disc.
+                float dx = abs(p.x - u_bloomCenter.x);
+                float dy = abs(p.y - u_bloomCenter.y);
+                float sigma = max(u_waveSigma, 1.0);
+                float front = exp(-pow(dx - u_waveSpread, 2.0) / (2.0 * sigma * sigma));
+                float core = exp(-dx * dx / (2.0 * (u_waveSpread * 0.55 + sigma) * (u_waveSpread * 0.55 + sigma)));
+                float vert = exp(-dy * dy / (2.0 * u_cardHeight * u_cardHeight * 0.30));
+                float wave = u_bloomEnv * (0.55 * front + 0.45 * core) * vert;
 
-                float a = clamp(aura * 0.30 + bloom, 0.0, 1.0);
+                float a = clamp(aura * 0.30 + wave * 0.26, 0.0, 1.0);
                 return half4(float4(u_color * a, a));
             }
         """
@@ -536,7 +575,7 @@ class SeedlingConicSeekBar @JvmOverloads constructor(context: Context, attrs: At
         val now=SystemClock.uptimeMillis(); val sh=nowShape(now); val al=nowAlpha(now)
         val fraction=if(duration>0L)(position.toFloat()/duration).coerceIn(0f,1f) else 0f
         val rtl=layoutDirection==LAYOUT_DIRECTION_RTL
-        val cy=height*0.5f; val played=width*fraction; val trackH=6f*density; val fillH=4f*density
+        val cy=height*0.5f; val played=width*fraction; val trackH=4f*density; val fillH=4f*density // real card: track and fill share one thickness
         canvas.drawRoundRect(0f,cy-trackH/2f,width.toFloat(),cy+trackH/2f,trackH/2f,trackH/2f,trackPaint)
         if(played>0f) {
             progressPaint.color=accent

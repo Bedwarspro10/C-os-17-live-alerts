@@ -158,6 +158,7 @@ fun LiveAlertCapsule(
                     cornerRadius = CapsuleSpec.CompactHeight / 2,
                     fullyRounded = true,
                     active = alert.isLive,
+                    rainbow = alert.kind != AlertKind.MEDIA, // music: no multicolour wheel on the capsule
                     glowEnabled = glowEnabled,
                     surface = CapsuleSpec.Surface, // pure black: it must merge with the camera hole
                     modifier = Modifier
@@ -334,6 +335,7 @@ private fun SecondaryBadge(alert: LiveAlert, count: Int, size: Dp, glowEnabled: 
             shape = CircleShape,
             cornerRadius = size / 2,
             active = alert.isLive,
+            rainbow = alert.kind != AlertKind.MEDIA,
             glowEnabled = glowEnabled,
             surface = CapsuleSpec.Surface,
             modifier = Modifier.size(size).clickable(onClick = onClick),
