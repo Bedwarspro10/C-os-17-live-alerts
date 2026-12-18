@@ -172,6 +172,13 @@ float softLight(float A, float B) {
     return mix(l, h, step(0.5, A));
 }
 
+// Keeps the glow on the top and bottom edges only: 1 across the middle, fading to 0 on the left/right sides.
+float sideMask(float2 pos, float2 halfSize, float corner) {
+    float fade = max(corner * 1.4, 24.0);
+    float ax = abs(pos.x);
+    return 1.0 - smoothstep(halfSize.x - fade, halfSize.x - 2.0, ax);
+}
+
 float4 blendShadowColor(CommonDataRect rectData, float4 color, float d, float2 fragCoord) {
     float2 uFadeAlpha = float2(u_shadowArray[0], u_shadowArray[1]);
     float3 uFadeInColor = float3(u_shadowArray[2], u_shadowArray[3], u_shadowArray[4]);
@@ -240,6 +247,10 @@ float4 blendShadowColor(CommonDataRect rectData, float4 color, float d, float2 f
             fadeOutAlpha = alpha;
         }
     }
+
+    float sm = sideMask(rectData.pos, rectData.halfSize, rectData.coner);
+    fadeInAlpha *= sm;
+    fadeOutAlpha *= sm;
 
     float2 uv_pos = fragCoord / 1080.0;
     float n = clamp((noise(uv_pos) - 0.5) * 0.01 + 0.5, 0.0, 1.0);
@@ -323,6 +334,10 @@ float4 blendEdge(CommonDataRect rectData, float4 color, float d) {
     float colorFarMix_6 = colorNearMix * colorNearMix * colorNearMix;
     colorFarMix_6 *= colorFarMix_6;
     colorFarMix = mix(colorFarMix, colorFarMix_6, uRectLineColorPara);
+
+    float edgeSide = sideMask(rectData.pos, rectData.halfSize, rectData.coner);
+    lineNearAlpha *= edgeSide;
+    lineFarAlpha *= edgeSide;
 
     float4 colorNear = float4(mix(uRectLineColorEnd, uRectLineColorStart, colorNearMix), lineNearAlpha * uRectLineAlpha.x * lineNearSdf);
     float4 colorFar = float4(mix(uRectLineColorEnd, uRectLineColorStart, colorFarMix), lineFarAlpha * uRectLineAlpha.y * lineFarSdf);
