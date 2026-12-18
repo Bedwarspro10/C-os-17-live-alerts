@@ -787,7 +787,7 @@ class SeedlingMediaCardView private constructor(
         if (best == 0 || bestSat < 0.10f) return NEUTRAL_ACCENT // grey / monochrome artwork
         ColorUtils.colorToHSL(best, hsl)
         hsl[1] = hsl[1].coerceIn(0.50f, 0.90f)
-        hsl[2] = 0.76f
+        hsl[2] = 0.72f
         return ColorUtils.HSLToColor(hsl)
     }
 
@@ -796,7 +796,7 @@ class SeedlingMediaCardView private constructor(
         if (currentBlurActive) {
             val d = resources.displayMetrics.density
             glassDrawable.setBackdropBlur(
-                com.livealerts.capsule.util.BackdropBlur.create(this, (28f * d).toInt(), SeedlingCardRadiusDp * d)
+                com.livealerts.capsule.util.BackdropBlur.create(this, (28f * d).toInt(), (SeedlingCardRadiusDp - BlurInsetDp) * d)
             )
         }
     }

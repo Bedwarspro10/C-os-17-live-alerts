@@ -19,13 +19,16 @@ import android.graphics.drawable.Drawable
  * How much of the glass rim survives on the left and right edges (0 = none, 1 = full). The glow lives on the
  * top and bottom edges only; raise this if you want a hairline back on the sides.
  */
-const val SideRimAlpha = 0.2f
+const val SideRimAlpha = 0f
 
 /**
  * Corner radius of the Seedling music card, in dp. The OEM card is 1159 px wide with 70 px corners at a 328 dp
  * design width, i.e. 70 * 328 / 1159 = 19.8 dp (the old 26.6 dp was too round).
  */
 const val SeedlingCardRadiusDp = 19.8f
+
+/** The backdrop-blur region is kept this far inside the card edge. */
+const val BlurInsetDp = 1.5f
 
 /**
  * Frosted-glass background of the Seedling card, matched to the real ColorOS 17 card:
@@ -76,18 +79,18 @@ class FrostedGlassDrawable(
         if (w <= 0f || h <= 0f) return
 
         val stops = floatArrayOf(0f, 0.34f, 0.55f, 0.78f, 1f)
+        // Dark enough to stay a dark glass card on ANY wallpaper (a light wallpaper used to wash the bottom out).
         val colors = if (blurActive) {
-            intArrayOf(0xFF000000.toInt(), 0xF5000000.toInt(), 0xBF050507.toInt(), 0x80090A0D.toInt(), 0x4D111318.toInt())
+            intArrayOf(0xFF000000.toInt(), 0xF5000000.toInt(), 0xD6050507.toInt(), 0xAD090A0D.toInt(), 0x8C101217.toInt())
         } else {
-            // No backdrop blur available: stay dark so the card is still readable over a busy screen.
-            intArrayOf(0xFF000000.toInt(), 0xFA000000.toInt(), 0xE6060608.toInt(), 0xB80B0C10.toInt(), 0x8C14161B.toInt())
+            intArrayOf(0xFF000000.toInt(), 0xFA000000.toInt(), 0xF0060608.toInt(), 0xD40B0C10.toInt(), 0xBA14161B.toInt())
         }
         basePaint.shader = LinearGradient(0f, boundsRect.top, 0f, boundsRect.bottom, colors, stops, Shader.TileMode.CLAMP)
 
         // Faint white frost that only appears in the lower half, so the glass reads as frosted, not just dark.
         frostPaint.shader = LinearGradient(
             0f, boundsRect.top + h * 0.40f, 0f, boundsRect.bottom,
-            Color.TRANSPARENT, 0x14FFFFFF, Shader.TileMode.CLAMP
+            Color.TRANSPARENT, 0x0AFFFFFF, Shader.TileMode.CLAMP
         )
 
         if (Color.alpha(accentColor) > 0) {
@@ -95,12 +98,12 @@ class FrostedGlassDrawable(
             // OEM bgColor = artwork colour at ~10 %: a quiet overall tint that grows toward the bottom...
             tintPaint.shader = LinearGradient(
                 0f, boundsRect.top + h * 0.30f, 0f, boundsRect.bottom,
-                Color.argb(0, r, g, b), Color.argb(if (blurActive) 30 else 38, r, g, b), Shader.TileMode.CLAMP
+                Color.argb(0, r, g, b), Color.argb(if (blurActive) 20 else 26, r, g, b), Shader.TileMode.CLAMP
             )
             // ...plus a soft pool of it along the bottom edge.
             accentPaint.shader = RadialGradient(
                 boundsRect.left + w * 0.5f, boundsRect.bottom + h * 0.05f, w * 0.75f,
-                Color.argb(if (blurActive) 46 else 60, r, g, b), Color.TRANSPARENT, Shader.TileMode.CLAMP
+                Color.argb(if (blurActive) 30 else 40, r, g, b), Color.TRANSPARENT, Shader.TileMode.CLAMP
             )
         } else {
             tintPaint.shader = null
@@ -116,7 +119,12 @@ class FrostedGlassDrawable(
         val save = canvas.save()
         canvas.clipPath(shapePath)
 
-        backdropBlur?.let { it.setBounds(bounds.left, bounds.top, bounds.right, bounds.bottom); it.draw(canvas) }
+        backdropBlur?.let {
+            // Inset so the (separately composited) blur region can never poke out past the glass edge as a light ring.
+            val inset = (BlurInsetDp * density).toInt()
+            it.setBounds(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
+            it.draw(canvas)
+        }
         canvas.drawRect(boundsRect, basePaint)
         canvas.drawRect(boundsRect, frostPaint)
         if (tintPaint.shader != null) canvas.drawRect(boundsRect, tintPaint)
@@ -183,14 +191,14 @@ class GlassRimDrawable(
             rimPaint.shader = LinearGradient(
                 boundsRect.left, boundsRect.top,
                 boundsRect.right, boundsRect.bottom,
-                intArrayOf(0x59FFFFFF, 0x14FFFFFF, 0x40FFFFFF),
+                intArrayOf(0x2EFFFFFF, 0x08FFFFFF, 0x1FFFFFFF),
                 floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
             )
             lipPaint.shader = LinearGradient(
                 0f, boundsRect.top,
                 0f, boundsRect.top + h * 0.35f,
-                intArrayOf(0x33FFFFFF, Color.TRANSPARENT),
+                intArrayOf(0x1AFFFFFF, Color.TRANSPARENT),
                 floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
             )
