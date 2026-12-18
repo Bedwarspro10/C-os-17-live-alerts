@@ -84,7 +84,7 @@ class FrostedGlassDrawable(
         val colors = if (blurActive) {
             intArrayOf(0xFF000000.toInt(), 0xF8000000.toInt(), 0xE3040304.toInt(), 0xBF080709.toInt(), 0x94100E10.toInt(), 0x70161416.toInt())
         } else {
-            intArrayOf(0xFF000000.toInt(), 0xFC000000.toInt(), 0xF4050405.toInt(), 0xE00A090B.toInt(), 0xC4121113.toInt(), 0xA81A1819.toInt())
+            intArrayOf(0xFF000000.toInt(), 0xFA000000.toInt(), 0xE6050405.toInt(), 0xC00A090B.toInt(), 0x9C121113.toInt(), 0x80181617.toInt())
         }
         basePaint.shader = LinearGradient(0f, boundsRect.top, 0f, boundsRect.bottom, colors, stops, Shader.TileMode.CLAMP)
 

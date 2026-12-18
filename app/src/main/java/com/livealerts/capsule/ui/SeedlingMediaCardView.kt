@@ -126,6 +126,7 @@ class SeedlingMediaCardView private constructor(
 
     // Frosted-glass background (smoke at the top -> translucent glass at the bottom) and a 1dp specular rim drawn
     // over the children. Both are updated in place instead of creating a new drawable per frame.
+    private var backdropBlurCreated = false
     private val glassDrawable = FrostedGlassDrawable(resources.displayMetrics.density, SeedlingCardRadiusDp)
     private val rimDrawable = GlassRimDrawable(resources.displayMetrics.density, SeedlingCardRadiusDp)
 
@@ -707,6 +708,7 @@ class SeedlingMediaCardView private constructor(
 
     private fun updateSurfaceTint() {
         glassDrawable.update(currentBlurActive, accentColor)
+        syncBackdropBlur()
         if (background !== glassDrawable) background = glassDrawable
         if (foreground !== rimDrawable) foreground = rimDrawable
     }
@@ -793,16 +795,26 @@ class SeedlingMediaCardView private constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        syncBackdropBlur()
+    }
+
+    /** Creates/removes the backdrop blur to match [currentBlurActive]. Safe to call any time (bind order vs attach order). */
+    private fun syncBackdropBlur() {
+        if (!isAttachedToWindow) return
         if (currentBlurActive) {
+            if (backdropBlurCreated) return
             val d = resources.displayMetrics.density
-            glassDrawable.setBackdropBlur(
-                com.livealerts.capsule.util.BackdropBlur.create(this, (32f * d).toInt(), (SeedlingCardRadiusDp - BlurInsetDp) * d)
-            )
+            val blur = com.livealerts.capsule.util.BackdropBlur.create(this, (32f * d).toInt(), (SeedlingCardRadiusDp - BlurInsetDp) * d)
+            if (blur != null) { glassDrawable.setBackdropBlur(blur); backdropBlurCreated = true }
+        } else if (backdropBlurCreated) {
+            glassDrawable.setBackdropBlur(null)
+            backdropBlurCreated = false
         }
     }
 
     override fun onDetachedFromWindow() {
         glassDrawable.setBackdropBlur(null)
+        backdropBlurCreated = false
         colorAnimator?.cancel()
         colorAnimator = null
         morphAnimator?.cancel()
