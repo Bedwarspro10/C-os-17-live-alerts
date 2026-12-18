@@ -12,9 +12,9 @@
                 android:type="linear"
                 android:angle="270"
                 android:startColor="#FF000000"
-                android:centerColor="#BF050507"
-                android:endColor="#4D111318"
-                android:centerY="0.55" />
+                android:centerColor="#BF080709"
+                android:endColor="#70161416"
+                android:centerY="0.60" />
             <corners android:radius="19.8dp" />
         </shape>
     </item>
