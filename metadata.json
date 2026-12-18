@@ -1,0 +1,6 @@
+{
+  "name": "Live Alerts",
+  "description": "ColorOS 17 Seedling Live Alert capsule and expanded media card overlay",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
