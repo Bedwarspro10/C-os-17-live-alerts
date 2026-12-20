@@ -64,6 +64,8 @@ data class CutoutInfo(val centerX: Float, val centerY: Float, val width: Float, 
  * [context] must be a window context (TYPE_APPLICATION_OVERLAY) or an AccessibilityService.
  */
 class CapsuleWindowHost(private val context: Context, private val windowType: Int) {
+    private companion object { const val WindowBlurRadiusPx = 90 }
+
 
     private val wm: WindowManager = context.getSystemService(WindowManager::class.java)
     private val density get() = context.resources.displayMetrics.density
@@ -95,7 +97,7 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
     private fun keyOf(p: WindowManager.LayoutParams) =
         listOf(p.x, p.y, p.width, p.height, p.flags, p.blurBehindRadius)
 
-    private val blurListener = Consumer<Boolean> { enabled -> blurEnabled.value = enabled && com.livealerts.capsule.util.BackdropBlur.supported }
+    private val blurListener = Consumer<Boolean> { enabled -> blurEnabled.value = enabled }
 
     private val baseFlags =
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -372,10 +374,10 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
         blurParams.width = (contentWidthPx - 2f * sideInset).roundToInt().coerceAtLeast(1)
         blurParams.height = (stackH - 2f * topInset).roundToInt().coerceAtLeast(1)
 
-        val radius = (CapsuleSpec.BlurRadius.value * d * blurFraction).roundToInt()
-        // Window-level blur-behind is gone on purpose: it blurred the whole screen. Blur is now drawn per card
-        // (see BackdropBlur / FrostedGlassDrawable / GlassSurface), clipped to the card shape.
-        val on = false
+        // Real-time backdrop blur of whatever is behind the card (home screen icons etc.) through the window's
+        // FLAG_BLUR_BEHIND. The blur window is card-sized, so only the card rectangle is blurred.
+        val radius = (WindowBlurRadiusPx * blurFraction).roundToInt()
+        val on = blurEnabled.value && radius > 0
         if (on) {
             blurParams.flags = blurParams.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
             blurParams.blurBehindRadius = radius
@@ -399,7 +401,7 @@ class CapsuleWindowHost(private val context: Context, private val windowType: In
     }
 
     private fun readBlurEnabled(): Boolean =
-        com.livealerts.capsule.util.BackdropBlur.supported && runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
+        runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
 
     // ---------------------------------------------------------------- cutout
 
