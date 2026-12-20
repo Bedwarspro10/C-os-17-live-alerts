@@ -347,6 +347,8 @@ class SeedlingMediaCardView private constructor(
         if (!sameArtwork(lastArtwork, alert.art)) {
             val firstArtwork = lastArtwork == null && !accentInitialised
             lastArtwork = alert.art
+            // Static artwork blur through the OEM libgaussgraphic.so (scale 0.25, radius 25, brightness 0.8).
+            com.livealerts.capsule.util.StaticBlur.blurAsync(context, alert.art) { glassDrawable.setArtworkBlur(it) }
             val target = colorFromArtwork(alert.art)
             if (firstArtwork) {
                 // First bind of this view: go straight to the artwork colour. Animating from the default WHITE made
@@ -707,6 +709,11 @@ class SeedlingMediaCardView private constructor(
     }
 
     private fun updateSurfaceTint() {
+        glassDrawable.setMaterial(
+            com.livealerts.capsule.util.OplusMaterial.spec(
+                com.livealerts.capsule.util.OplusMaterial.Card.NORMAL, com.livealerts.capsule.util.OplusMaterial.isDark(this)
+            )
+        )
         glassDrawable.update(currentBlurActive, accentColor)
         syncBackdropBlur()
         if (background !== glassDrawable) background = glassDrawable
@@ -804,7 +811,11 @@ class SeedlingMediaCardView private constructor(
         if (currentBlurActive) {
             if (backdropBlurCreated) return
             val d = resources.displayMetrics.density
-            val blur = com.livealerts.capsule.util.BackdropBlur.create(this, (32f * d).toInt(), (SeedlingCardRadiusDp - BlurInsetDp) * d)
+            val spec = com.livealerts.capsule.util.OplusMaterial.spec(
+                com.livealerts.capsule.util.OplusMaterial.Card.NORMAL, com.livealerts.capsule.util.OplusMaterial.isDark(this)
+            )
+            glassDrawable.setMaterial(spec)
+            val blur = com.livealerts.capsule.util.BackdropBlur.create(this, (32f * d).toInt(), (SeedlingCardRadiusDp - BlurInsetDp) * d, spec)
             if (blur != null) { glassDrawable.setBackdropBlur(blur); backdropBlurCreated = true }
         } else if (backdropBlurCreated) {
             glassDrawable.setBackdropBlur(null)

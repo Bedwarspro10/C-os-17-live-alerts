@@ -50,11 +50,15 @@ fun GlassSurface(
     blurActive: Boolean,
     sweep: (() -> Float)? = null,
     washAlpha: Float? = null,
+    material: com.livealerts.capsule.util.OplusMaterial.Card = com.livealerts.capsule.util.OplusMaterial.Card.CAPSULE,
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val hostView = LocalView.current
     val blurHolder = remember { arrayOfNulls<android.graphics.drawable.Drawable>(1) }
+    // OEM two-layer material (bottomLayer + topLayer, ColorDodge in light / Overlay in dark).
+    val isDark = com.livealerts.capsule.util.OplusMaterial.isDark(hostView)
+    val materialSpec = remember(material, isDark) { com.livealerts.capsule.util.OplusMaterial.spec(material, isDark) }
     Box(
         modifier
             .shadow(10.dp, shape, clip = false, ambientColor = Color.Black, spotColor = tint.copy(alpha = 0.55f))
@@ -107,15 +111,30 @@ fun GlassSurface(
                 )
 
                 onDrawWithContent {
+                    var oemMaterial = false
+                    var blurDrawn = false
                     if (blurActive) {
                         val b = blurHolder[0] ?: com.livealerts.capsule.util.BackdropBlur
-                            .create(hostView, 23.dp.roundToPx(), cr)?.also { blurHolder[0] = it }
+                            .create(hostView, 23.dp.roundToPx(), cr, materialSpec)?.also { blurHolder[0] = it }
                         b?.let { d ->
                             d.setBounds(0, 0, w.toInt(), h.toInt())
                             drawIntoCanvas { c -> d.draw(c.nativeCanvas) }
+                            blurDrawn = true
+                            oemMaterial = com.livealerts.capsule.util.BackdropBlur.hasOemMaterial(d)
                         }
                     }
-                    drawRect(base)
+                    when {
+                        // Compositor already mixed bottomLayer + topLayer into the blur (ViewRootManager path).
+                        oemMaterial -> Unit
+                        // Plain AOSP blur underneath: paint the exact OEM layers over it.
+                        blurDrawn -> drawIntoCanvas { c ->
+                            com.livealerts.capsule.util.OplusMaterial.drawFallbackLayers(
+                                c.nativeCanvas, android.graphics.RectF(0f, 0f, w, h), materialSpec
+                            )
+                        }
+                        // No blur at all: the OEM material has no definition without a blur, keep the dense base.
+                        else -> drawRect(base)
+                    }
                     drawRect(wash1)
                     drawRect(wash2)
                     drawRect(sheen)

@@ -55,6 +55,24 @@ class FrostedGlassDrawable(
     private var backdropBlur: Drawable? = null
 
     fun setBackdropBlur(d: Drawable?) { backdropBlur = d; invalidateSelf() }
+
+    // OEM two-layer material (set by the host view). When the OEM compositor path made the blur drawable it already
+    // applies bottomLayer + topLayer with ColorDodge/Overlay, otherwise the two layers are painted source-over.
+    private var material: com.livealerts.capsule.util.OplusMaterial.Spec? = null
+    private val materialRect = RectF()
+    fun setMaterial(spec: com.livealerts.capsule.util.OplusMaterial.Spec?) {
+        val cur = material
+        if (cur === spec) return
+        if (cur != null && spec != null && cur.topLayer == spec.topLayer &&
+            cur.bottomLayer == spec.bottomLayer && cur.blendMode == spec.blendMode) return
+        material = spec
+        invalidateSelf()
+    }
+
+    // Static artwork blur from the OEM libgaussgraphic.so; shown under the material when no live backdrop blur exists.
+    private var artworkBlur: android.graphics.Bitmap? = null
+    private val artworkPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    fun setArtworkBlur(b: android.graphics.Bitmap?) { artworkBlur = b; invalidateSelf() }
     private var accentColor: Int = Color.TRANSPARENT
 
     fun update(blurActive: Boolean, accentColor: Int) {
@@ -126,8 +144,27 @@ class FrostedGlassDrawable(
             it.setBounds(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
             it.draw(canvas)
         }
-        canvas.drawRect(boundsRect, basePaint)
-        canvas.drawRect(boundsRect, frostPaint)
+        val mat = material
+        val live = backdropBlur
+        if (blurActive && mat != null) {
+            if (live == null) {
+                artworkBlur?.takeIf { !it.isRecycled }?.let { bmp ->
+                    // center-crop the blurred artwork into the card
+                    val s = maxOf(w / bmp.width, h / bmp.height)
+                    val sw = bmp.width * s; val sh = bmp.height * s
+                    val dst = RectF(boundsRect.centerX() - sw / 2f, boundsRect.centerY() - sh / 2f,
+                        boundsRect.centerX() + sw / 2f, boundsRect.centerY() + sh / 2f)
+                    canvas.drawBitmap(bmp, null, dst, artworkPaint)
+                }
+            }
+            if (!com.livealerts.capsule.util.BackdropBlur.hasOemMaterial(live)) {
+                materialRect.set(boundsRect)
+                com.livealerts.capsule.util.OplusMaterial.drawFallbackLayers(canvas, materialRect, mat)
+            }
+        } else {
+            canvas.drawRect(boundsRect, basePaint)
+            canvas.drawRect(boundsRect, frostPaint)
+        }
         if (tintPaint.shader != null) canvas.drawRect(boundsRect, tintPaint)
         if (accentPaint.shader != null) canvas.drawRect(boundsRect, accentPaint)
 
