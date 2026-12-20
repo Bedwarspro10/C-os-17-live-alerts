@@ -1,6 +1,7 @@
 package com.livealerts.capsule.util
 
 import android.graphics.drawable.Drawable
+import android.util.Log
 import android.os.Build
 import android.view.View
 import org.lsposed.hiddenapibypass.HiddenApiBypass
@@ -37,11 +38,27 @@ object BackdropBlur {
     fun hasOemMaterial(d: Drawable?): Boolean = d != null && oemHandles.containsKey(d)
 
     /** Must be called while [view] is attached to a window. Returns null when unsupported. */
-    fun create(view: View, radiusPx: Int, cornerPx: Float, material: OplusMaterial.Spec? = null): Drawable? {
-        if (!supported) return null
-        if (material != null) createOem(view, radiusPx, cornerPx, material)?.let { return it }
-        return createAosp(view, radiusPx, cornerPx)
+    @Volatile private var oemMissing = false
+
+    /**
+     * ColorOS only: returns the ViewRootManager blur drawable (compositor applies the two-layer material).
+     * On every other device this returns null and the backdrop comes from the overlay window's FLAG_BLUR_BEHIND
+     * (see CapsuleWindowHost). [allowAosp] re-enables the old per-card AOSP blur (it would double-blur on top of the window blur).
+     */
+    fun create(view: View, radiusPx: Int, cornerPx: Float, material: OplusMaterial.Spec? = null, allowAosp: Boolean = false): Drawable? {
+        if (!supported || oemMissing && !allowAosp) return null
+        if (material != null && !oemMissing) {
+            createOem(view, radiusPx, cornerPx, material)?.let {
+                Log.i(TAG, "path=OEM ViewRootManager mode=${material.blendMode} top=#${Integer.toHexString(material.topLayer)} bottom=#${Integer.toHexString(material.bottomLayer)}")
+                return it
+            }
+            oemMissing = true
+            Log.i(TAG, "path=window FLAG_BLUR_BEHIND backdrop (ViewRootManager unavailable)")
+        }
+        return if (allowAosp) createAosp(view, radiusPx, cornerPx) else null
     }
+
+    private const val TAG = "OplusGlass"
 
     private fun createOem(view: View, radiusPx: Int, cornerPx: Float, m: OplusMaterial.Spec): Drawable? = runCatching {
         val paramCls = Class.forName("com.oplus.graphics.OplusBlurParam")
@@ -66,7 +83,7 @@ object BackdropBlur {
         runCatching { d.javaClass.getMethod("setCornerRadius", Float::class.javaPrimitiveType).invoke(d, cornerPx) }
         oemHandles[d] = vrm
         d
-    }.getOrNull()
+    }.onFailure { Log.w(TAG, "OEM path failed: $it") }.getOrNull()
 
     private fun createAosp(view: View, radiusPx: Int, cornerPx: Float): Drawable? = runCatching {
         val root = View::class.java.getMethod("getViewRootImpl").invoke(view) ?: return@runCatching null
