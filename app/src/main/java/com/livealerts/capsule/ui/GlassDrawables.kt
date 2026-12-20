@@ -50,6 +50,7 @@ class FrostedGlassDrawable(
     private val frostPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val smokePaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private var blurActive: Boolean = true
     private var backdropBlur: Drawable? = null
@@ -69,10 +70,6 @@ class FrostedGlassDrawable(
         invalidateSelf()
     }
 
-    // Static artwork blur from the OEM libgaussgraphic.so; shown under the material when no live backdrop blur exists.
-    private var artworkBlur: android.graphics.Bitmap? = null
-    private val artworkPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    fun setArtworkBlur(b: android.graphics.Bitmap?) { artworkBlur = b; invalidateSelf() }
     private var accentColor: Int = Color.TRANSPARENT
 
     fun update(blurActive: Boolean, accentColor: Int) {
@@ -105,6 +102,15 @@ class FrostedGlassDrawable(
             intArrayOf(0xFF000000.toInt(), 0xFA000000.toInt(), 0xE6050405.toInt(), 0xC00A090B.toInt(), 0x9C121113.toInt(), 0x80181617.toInt())
         }
         basePaint.shader = LinearGradient(0f, boundsRect.top, 0f, boundsRect.bottom, colors, stops, Shader.TileMode.CLAMP)
+
+        // Non-ColorOS devices (window blur-behind underneath): top 55 % deep smoked black, then fading into clear dark
+        // glass over the bottom 45 % so the blurred home screen shows through behind the controls.
+        smokePaint.shader = LinearGradient(
+            0f, boundsRect.top, 0f, boundsRect.bottom,
+            intArrayOf(0xF20A0A0C.toInt(), 0xCC121214.toInt(), 0x401C1C20),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
 
         // Faint white frost that only appears in the lower half, so the glass reads as frosted, not just dark.
         frostPaint.shader = LinearGradient(
@@ -144,22 +150,10 @@ class FrostedGlassDrawable(
             it.setBounds(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
             it.draw(canvas)
         }
-        val mat = material
-        val live = backdropBlur
-        if (blurActive && mat != null) {
-            if (live == null) {
-                artworkBlur?.takeIf { !it.isRecycled }?.let { bmp ->
-                    // center-crop the blurred artwork into the card
-                    val s = maxOf(w / bmp.width, h / bmp.height)
-                    val sw = bmp.width * s; val sh = bmp.height * s
-                    val dst = RectF(boundsRect.centerX() - sw / 2f, boundsRect.centerY() - sh / 2f,
-                        boundsRect.centerX() + sw / 2f, boundsRect.centerY() + sh / 2f)
-                    canvas.drawBitmap(bmp, null, dst, artworkPaint)
-                }
-            }
-            if (!com.livealerts.capsule.util.BackdropBlur.hasOemMaterial(live)) {
-                materialRect.set(boundsRect)
-                com.livealerts.capsule.util.OplusMaterial.drawFallbackLayers(canvas, materialRect, mat)
+        if (blurActive) {
+            // ColorOS compositor path already applies the OEM material; everywhere else paint the smoke gradient.
+            if (!com.livealerts.capsule.util.BackdropBlur.hasOemMaterial(backdropBlur)) {
+                canvas.drawRect(boundsRect, smokePaint)
             }
         } else {
             canvas.drawRect(boundsRect, basePaint)
@@ -173,6 +167,7 @@ class FrostedGlassDrawable(
 
     override fun setAlpha(alpha: Int) {
         basePaint.alpha = alpha
+        smokePaint.alpha = alpha
         frostPaint.alpha = alpha
         accentPaint.alpha = alpha
         tintPaint.alpha = alpha
@@ -192,85 +187,60 @@ class FrostedGlassDrawable(
 }
 
 /**
- * 1dp specular rim drawn over the card content, following the same smooth contour as the glass. It fades out
- * toward the left/right edges (see [SideRimAlpha]) so the light lives on the top and bottom edges.
+ * Card edge light drawn over the content: the OEM GradientStrokeLineParams stroke plus InnerShadowParams top glow
+ * (values in [OplusEdge]), following the same smooth contour as the glass. Replaces the old hand-made grey rim.
  */
 class GlassRimDrawable(
     private val density: Float,
-    private val cornerRadiusDp: Float = SeedlingCardRadiusDp
+    private val cornerRadiusDp: Float = SeedlingCardRadiusDp,
+    private val card: com.livealerts.capsule.util.OplusMaterial.Card = com.livealerts.capsule.util.OplusMaterial.Card.NORMAL
 ) : Drawable() {
-    private val strokeWidth = 1f * density
     private val radius = cornerRadiusDp * density
+    private val edge = OplusEdgeRenderer(density)
     private val boundsRect = RectF()
+    private val shapePath = Path()
     private val strokePath = Path()
-    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = this@GlassRimDrawable.strokeWidth
+    private var dark = false
+    private var alphaValue = 255
+
+    fun setDark(isDark: Boolean) {
+        if (dark == isDark) return
+        dark = isDark
+        rebuild()
+        invalidateSelf()
     }
-    private val lipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = this@GlassRimDrawable.strokeWidth * 1.2f
-    }
-    // Horizontal mask: full strength across the middle, fading toward the left/right edges.
-    private val maskPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
 
     override fun onBoundsChange(bounds: Rect) {
         super.onBoundsChange(bounds)
         boundsRect.set(bounds)
-        val half = strokeWidth / 2f
+        val half = edge.strokeWidthPx / 2f
+        SmoothShape.path(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(), radius, 3f, shapePath)
         SmoothShape.path(
             bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half,
             (radius - half).coerceAtLeast(0f), 3f, strokePath
         )
+        rebuild()
+    }
 
-        val w = boundsRect.width()
-        val h = boundsRect.height()
-        if (w > 0f && h > 0f) {
-            rimPaint.shader = LinearGradient(
-                0f, boundsRect.top,
-                0f, boundsRect.bottom,
-                intArrayOf(0x2EFFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x3DFFFFFF),
-                floatArrayOf(0f, 0.28f, 0.68f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            lipPaint.shader = LinearGradient(
-                0f, boundsRect.top,
-                0f, boundsRect.top + h * 0.35f,
-                intArrayOf(0x1AFFFFFF, Color.TRANSPARENT),
-                floatArrayOf(0f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            val fade = (radius * 1.4f / w).coerceIn(0.02f, 0.45f)
-            val side = Color.argb((SideRimAlpha * 255f).toInt().coerceIn(0, 255), 0, 0, 0)
-            maskPaint.shader = LinearGradient(
-                boundsRect.left, 0f, boundsRect.right, 0f,
-                intArrayOf(side, Color.BLACK, Color.BLACK, side),
-                floatArrayOf(0f, fade, 1f - fade, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
+    private fun rebuild() {
+        if (boundsRect.width() <= 0f || boundsRect.height() <= 0f) return
+        // The gradients are in bounds-local coordinates; bounds always start at 0,0 for a view foreground.
+        edge.update(
+            boundsRect.width(), boundsRect.height(),
+            OplusEdge.stroke(card, dark), OplusEdge.innerShadow(card, dark)
+        )
     }
 
     override fun draw(canvas: Canvas) {
         if (boundsRect.width() <= 0f || boundsRect.height() <= 0f) return
-        val layer = canvas.saveLayer(boundsRect, null)
-        canvas.drawPath(strokePath, rimPaint)
-        canvas.drawPath(strokePath, lipPaint)
-        canvas.drawRect(boundsRect, maskPaint)
+        val layer = if (alphaValue < 255) canvas.saveLayerAlpha(boundsRect, alphaValue) else canvas.save()
+        edge.draw(canvas, shapePath, strokePath)
         canvas.restoreToCount(layer)
     }
 
-    override fun setAlpha(alpha: Int) {
-        rimPaint.alpha = alpha
-        lipPaint.alpha = alpha
-        invalidateSelf()
-    }
+    override fun setAlpha(alpha: Int) { alphaValue = alpha; invalidateSelf() }
 
-    override fun setColorFilter(colorFilter: ColorFilter?) {
-        rimPaint.colorFilter = colorFilter
-        lipPaint.colorFilter = colorFilter
-        invalidateSelf()
-    }
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
 
     @Deprecated("Deprecated in Java")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT

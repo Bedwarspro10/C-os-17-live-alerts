@@ -58,6 +58,8 @@ fun GlassSurface(
     val blurHolder = remember { arrayOfNulls<android.graphics.drawable.Drawable>(1) }
     // OEM two-layer material (bottomLayer + topLayer, ColorDodge in light / Overlay in dark).
     val isDark = com.livealerts.capsule.util.OplusMaterial.isDark(hostView)
+    val edgeStroke = remember(material, isDark) { OplusEdge.stroke(material, isDark) }
+    val edgeShadow = remember(material, isDark) { OplusEdge.innerShadow(material, isDark) }
     val materialSpec = remember(material, isDark) { com.livealerts.capsule.util.OplusMaterial.spec(material, isDark) }
     Box(
         modifier
@@ -92,23 +94,13 @@ fun GlassSurface(
                     colors = listOf(Color.Transparent, tint2.copy(alpha = 0.18f)),
                     startY = h * 0.55f, endY = h
                 )
-                val rim = Brush.linearGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.05f), tint2.copy(alpha = 0.45f)),
-                    start = Offset(0f, 0f), end = Offset(w, h)
-                )
-                val lip = Brush.verticalGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.26f), Color.Transparent),
-                    startY = 0f, endY = h * 0.38f
-                )
-                val sw = 1.dp.toPx()
-                // Rim glow stays on the top and bottom edges: fade it out toward the left and right sides.
-                val sideFade = (cr * 1.4f / w).coerceIn(0.02f, 0.45f)
-                val sideA = SideRimAlpha
-                val sideMask = Brush.horizontalGradient(
-                    0f to Color.Black.copy(alpha = sideA), sideFade to Color.Black,
-                    (1f - sideFade) to Color.Black, 1f to Color.Black.copy(alpha = sideA),
-                    startX = 0f, endX = w
-                )
+                val edge = OplusEdgeRenderer(density)
+                edge.update(w, h, edgeStroke, edgeShadow)
+                val sw = edge.strokeWidthPx
+                val shapePath = android.graphics.Path().apply { addRoundRect(0f, 0f, w, h, cr, cr, android.graphics.Path.Direction.CW) }
+                val strokePath = android.graphics.Path().apply {
+                    addRoundRect(sw / 2f, sw / 2f, w - sw / 2f, h - sw / 2f, (cr - sw / 2f).coerceAtLeast(0f), (cr - sw / 2f).coerceAtLeast(0f), android.graphics.Path.Direction.CW)
+                }
 
                 onDrawWithContent {
                     var oemMaterial = false
@@ -126,8 +118,8 @@ fun GlassSurface(
                     when {
                         // Compositor already mixed bottomLayer + topLayer into the blur (ViewRootManager path).
                         oemMaterial -> Unit
-                        // Plain AOSP blur underneath: paint the exact OEM layers over it.
-                        blurDrawn -> drawIntoCanvas { c ->
+                        // Window blur-behind (or a plain blur drawable) underneath: paint the exact OEM layers over it.
+                        blurActive -> drawIntoCanvas { c ->
                             com.livealerts.capsule.util.OplusMaterial.drawFallbackLayers(
                                 c.nativeCanvas, android.graphics.RectF(0f, 0f, w, h), materialSpec
                             )
@@ -151,26 +143,8 @@ fun GlassSurface(
                     }
                     drawRect(glow)
                     drawContent()
-                    // Rim is inset by half a stroke so the whole line stays inside the clip.
-                    drawIntoCanvas { canvas ->
-                        canvas.saveLayer(Rect(0f, 0f, w, h), Paint())
-                        drawRoundRect(
-                            brush = rim,
-                            topLeft = Offset(sw / 2f, sw / 2f),
-                            size = Size(w - sw, h - sw),
-                            cornerRadius = CornerRadius(cr - sw / 2f),
-                            style = Stroke(sw)
-                        )
-                        drawRoundRect(
-                            brush = lip,
-                            topLeft = Offset(sw, sw),
-                            size = Size(w - sw * 2, h - sw * 2),
-                            cornerRadius = CornerRadius(cr - sw),
-                            style = Stroke(sw * 1.4f)
-                        )
-                        drawRect(sideMask, blendMode = BlendMode.DstIn)
-                        canvas.restore()
-                    }
+                    // OEM GradientStrokeLineParams + InnerShadowParams edge light.
+                    drawIntoCanvas { c -> edge.draw(c.nativeCanvas, shapePath, strokePath) }
                 }
             },
         content = content
